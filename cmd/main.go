@@ -1,35 +1,52 @@
 package main
 
 import (
+	"bufio"
 	"context"
+	"fmt"
 	"log"
+	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/champ-isaac/interview_proj_api/battleship"
 	"golang.org/x/sync/errgroup"
 )
 
+var (
+	size = 10
+)
+
+type Input struct {
+	Filename string
+	Commands []string
+}
+
+type GameStatus struct {
+	Filename string
+	Results  []string
+	GameOver bool
+}
+
 func main() {
-	//create game board by size
 	//open input files and scan each row -> update cell status on the board depends on each row -> continue or game over and output sequential results
 	g, ctx := errgroup.WithContext(context.Background())
 
-	board := battleship.NewBoard(10)
-	game := battleship.NewGame(board)
-
-	//output channel for each row of inputs
-	outputChan := make(chan string)
-	resultChan := make(chan string)
+	//build concurrency pipeline
+	fileChan := make(chan Input, size)
+	gameStatusChan := make(chan GameStatus, size)
 
 	g.Go(func() error {
-		defer close(outputChan)
-		return readInputs(ctx, outputChan)
+		defer close(fileChan)
+		return readInputs(fileChan)
+	})
+
+	g.Go(func() error {
+		defer close(gameStatusChan)
+		return gameStart(ctx, fileChan, gameStatusChan)
 	})
 	g.Go(func() error {
-		defer close(resultChan)
-		return UpdateBoard(ctx, game, outputChan, resultChan)
-	})
-	g.Go(func() error {
-		return OutputResult(ctx, game, resultChan)
+		return exportOutputs(ctx, gameStatusChan)
 	})
 
 	if err := g.Wait(); err != nil {
@@ -37,43 +54,136 @@ func main() {
 	}
 }
 
-func OutputResult(ctx context.Context, game *battleship.Game, resultChan chan string) error {
+func gameStart(ctx context.Context, fileChan <-chan Input, gameStatusChan chan<- GameStatus) error {
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case result, ok := <-resultChan:
+		case file, ok := <-fileChan:
 			if !ok {
 				return nil
 			}
-			log.Println(result)
+			//new GameResult
+			gameStatus := GameStatus{}
+			gameStatus.Filename = file.Filename
+
+			// for each input, generate the new game
+			board := battleship.NewBoard(size)
+			game := battleship.NewGame(board)
+
+			for _, command := range file.Commands {
+				if len(command) == 0 { //skip empty row content
+					continue
+				}
+				if strings.HasPrefix(command, battleship.PlaceShipCommand) {
+					restCommand := strings.TrimPrefix(command, battleship.PlaceShipCommand)
+					result, _ := game.PlaceShipCommand(ctx, restCommand, size)
+					//if err != nil {
+					//	return err
+					//}
+					gameStatus.Results = append(gameStatus.Results, result)
+				} else if strings.HasPrefix(command, battleship.FireCommand) {
+					restCommand := strings.TrimPrefix(command, battleship.FireCommand)
+					result, err := game.AttackCommand(ctx, restCommand, size)
+					if err != nil {
+						return err
+					}
+					gameStatus.Results = append(gameStatus.Results, result)
+				} else {
+					return fmt.Errorf("invalid command: %s", command)
+				}
+			}
+			if game.AllShipSunk(ctx) {
+				log.Printf("All ship sunk and game over")
+				gameStatus.Results = append(gameStatus.Results, "Game Over")
+				gameStatus.GameOver = true
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case gameStatusChan <- gameStatus:
+			}
 		}
 	}
 }
 
-func UpdateBoard(ctx context.Context, game *battleship.Game, outputChan chan string, resultChan chan string) error {
+func readInputs(fileChan chan<- Input) error {
+	dir := "./inputs"
+	//list files in the inputs folder
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+
+	var input Input
+
+	for _, f := range files {
+		input, err = readFile(dir, f.Name())
+		if err != nil {
+			return err
+		}
+		fileChan <- input
+	}
+	return nil
+}
+
+func readFile(dir, fileName string) (Input, error) {
+	file, err := os.Open(filepath.Join(dir, fileName))
+	if err != nil {
+		return Input{}, err
+	}
+	defer func() {
+		if err = file.Close(); err != nil {
+			log.Println(err)
+		}
+	}()
+	//initial Input struct
+	input := Input{}
+	input.Filename = fileName
+
+	scanner := bufio.NewScanner(file)
+	for scanner.Scan() {
+		input.Commands = append(input.Commands, scanner.Text())
+	}
+	if err = scanner.Err(); err != nil {
+		return input, err
+	}
+	return input, nil
+}
+
+func exportOutputs(ctx context.Context, gameStatusChan <-chan GameStatus) error {
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case output, ok := <-outputChan:
+		case status, ok := <-gameStatusChan:
 			if !ok {
 				return nil
 			}
-			//process the output and update the board status of game
-			resultChan <- output
+			//export output file
+			if err := writeOutput(ctx, status); err != nil {
+				return err
+			}
+			log.Printf("%s exported", status.Filename)
 		}
 	}
 }
 
-func readInputs(ctx context.Context, outputChan chan<- string) error {
-	var row string
-	//open file
-	for { //iterate content row by row
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case outputChan <- row:
+func writeOutput(ctx context.Context, result GameStatus) error {
+	dir := "./outputs"
+	file, err := os.Create(filepath.Join(dir, fmt.Sprintf("%s_output_new", result.Filename)))
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err = file.Close(); err != nil {
+			log.Println(err)
+		}
+	}()
+	for _, row := range result.Results {
+		if _, err = file.WriteString(row + "\n"); err != nil {
+			return err
 		}
 	}
+	return nil
 }
