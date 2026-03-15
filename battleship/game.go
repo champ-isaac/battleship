@@ -46,14 +46,15 @@ func (g *Game) placeShip(ctx context.Context, ship *OnboardShip, start Point, ho
 	return true
 }
 
-// Attack process attack command
+// Attack process attack command with the coordinate
+// Check corresponding point in grid
 func (g *Game) attack(p Point) (string, bool) {
-	switch g.Board.Grid[p.X][p.Y] {
-	case Ship:
-		g.Board.Grid[p.X][p.Y] = Hit
+	switch g.Board.Grid[p.X][p.Y] { //state machine updates status
+	case Ship: //Ship -> Hit
+		g.Board.Grid[p.X][p.Y] = Hit      //update this point to Hit
 		for _, s := range g.Board.Ships { //update onboard ship's status
 			for _, pos := range s.Positions {
-				if p == pos {
+				if p == pos { // attack point is in the ship's occupied points
 					s.Hits++ //increase hit count and used by adjust ship is gone or not
 					if s.Hits == s.Size {
 						return fmt.Sprintf("You sunk my %s!", s.Name), true
@@ -62,7 +63,7 @@ func (g *Game) attack(p Point) (string, bool) {
 				}
 			}
 		}
-	case Empty:
+	case Empty: //Empty -> Miss
 		g.Board.Grid[p.X][p.Y] = Miss
 		return "Miss", false
 	case Hit, Miss:
@@ -72,6 +73,7 @@ func (g *Game) attack(p Point) (string, bool) {
 	return "Miss", false
 }
 
+// AllShipSunk check all ships are destroyed or not
 func (g *Game) AllShipSunk(ctx context.Context) bool {
 	for _, s := range g.Board.Ships {
 		if s.Hits < s.Size {

@@ -13,11 +13,6 @@ type Point struct {
 	Y int
 }
 
-type Result struct {
-	Messages string
-	GameOver bool
-}
-
 var (
 	PlaceShipCommand = "PLACE_SHIP "
 	FireCommand      = "FIRE "
@@ -25,7 +20,7 @@ var (
 	VerticalStr      = "down"
 )
 
-var ShipSize map[string]int = map[string]int{
+var ShipSize = map[string]int{
 	"Carrier":    5,
 	"Battleship": 4,
 	"Cruiser":    3,

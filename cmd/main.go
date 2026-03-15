@@ -14,14 +14,16 @@ import (
 )
 
 var (
-	size = 10
+	size = 10 //game board size
 )
 
+// Input used to pass file name and commands in the file
 type Input struct {
 	Filename string
 	Commands []string
 }
 
+// GameStatus used to pass file name, results of executing commands and game over boolean
 type GameStatus struct {
 	Filename string
 	Results  []string
@@ -29,10 +31,13 @@ type GameStatus struct {
 }
 
 func main() {
-	//open input files and scan each row -> update cell status on the board depends on each row -> continue or game over and output sequential results
+	//open input files, scan each row of input file and build commands array
+	//-> pass commands to update cell status on the board depends on commands
+	//-> get game status results and write into the output file
 	g, ctx := errgroup.WithContext(context.Background())
 
 	//build concurrency pipeline
+	// declare buffered channel to ensure not block I/O
 	fileChan := make(chan Input, size)
 	gameStatusChan := make(chan GameStatus, size)
 
@@ -63,6 +68,7 @@ func gameStart(ctx context.Context, fileChan <-chan Input, gameStatusChan chan<-
 			if !ok {
 				return nil
 			}
+			//TODO - Use FanIn and FanOut to improve the performance
 			//new GameResult
 			gameStatus := GameStatus{}
 			gameStatus.Filename = file.Filename
@@ -94,10 +100,15 @@ func gameStart(ctx context.Context, fileChan <-chan Input, gameStatusChan chan<-
 				}
 			}
 			if game.AllShipSunk(ctx) {
-				log.Printf("All ship sunk and game over")
+				log.Println("All ship sunk and game over for input", file.Filename)
 				gameStatus.Results = append(gameStatus.Results, "Game Over")
 				gameStatus.GameOver = true
+			} else {
+				log.Println("Ships still exist for input", file.Filename)
 			}
+			// for debug
+			game.ShowAllShips(ctx)
+
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
@@ -164,7 +175,7 @@ func exportOutputs(ctx context.Context, gameStatusChan <-chan GameStatus) error 
 			if err := writeOutput(ctx, status); err != nil {
 				return err
 			}
-			log.Printf("%s exported", status.Filename)
+			//log.Printf("%s exported\n", status.Filename)
 		}
 	}
 }
