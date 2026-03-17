@@ -63,7 +63,7 @@ func (g *Game) parseCoordinate(s string, boardSize int) (Point, error) {
 	if err != nil {
 		return Point{}, err
 	}
-	if row > boardSize || col > boardSize {
+	if row >= boardSize || col > boardSize {
 		return Point{}, errors.New("invalid coordinate")
 	}
 	return Point{row, col - 1 /*start from 0 and need to minus 1*/}, nil
