@@ -36,9 +36,9 @@ func (g *Game) PlaceShipCommand(ctx context.Context, commandStr string, boardSiz
 
 		// return this message which will write into output file to indicate this ship can't place in the board
 		// because of invalid start point
-		return fmt.Sprintf("could not place ship %s at X:%d Y:%d", onBoardShip.Name, start.X, start.Y), nil
+		return fmt.Sprintf("could not place ship %s at %s%d", onBoardShip.Name, string(rune('A'+start.X)), start.Y+1), nil
 	}
-	return "Placed " + onBoardShip.Name, nil
+	return fmt.Sprintf("%s %s", PlacedStr, onBoardShip.Name), nil
 }
 
 // AttackCommand process attack command
@@ -57,14 +57,14 @@ func (g *Game) AttackCommand(ctx context.Context, command string, boardSize int)
 
 // parseCoordinate parse coordinate string and convert to Point, such as A1, B5, C9, H2
 func (g *Game) parseCoordinate(s string, boardSize int) (Point, error) {
-	s = strings.ToUpper(s)
-	col := int(s[0] - 'A')          // get X point, start from 0, then increase by 1
-	row, err := strconv.Atoi(s[1:]) // get Y point, convert string to int
+	s = strings.ToUpper(s)          //ensure start the right ASCII code
+	row := int(s[0] - 'A')          // get X point, start from 0, then increase by 1
+	col, err := strconv.Atoi(s[1:]) // get Y point, convert string to int
 	if err != nil {
 		return Point{}, err
 	}
-	if col > boardSize || row > boardSize {
+	if row > boardSize || col > boardSize {
 		return Point{}, errors.New("invalid coordinate")
 	}
-	return Point{col, row - 1 /*start from 0 and need to minus 1*/}, nil
+	return Point{row, col - 1 /*start from 0 and need to minus 1*/}, nil
 }

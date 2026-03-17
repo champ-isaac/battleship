@@ -9,8 +9,8 @@ type OnboardShip struct {
 
 // Point geolocation on the board
 type Point struct {
-	X int
-	Y int
+	X int //row
+	Y int //column
 }
 
 var (
@@ -18,6 +18,12 @@ var (
 	FireCommand      = "FIRE "
 	HorizontalStr    = "right"
 	VerticalStr      = "down"
+
+	HitStr      = "Hit"
+	MissStr     = "Miss"
+	SunkStr     = "Hit\nYou sunk my %s!"
+	AttackedStr = "Already attacked"
+	PlacedStr   = "Placed"
 )
 
 var ShipSize = map[string]int{

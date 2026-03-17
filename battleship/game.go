@@ -18,7 +18,7 @@ func NewGame(board *Board) *Game {
 
 // PlaceShip put the ship on the board
 func (g *Game) placeShip(ctx context.Context, ship *OnboardShip, start Point, horizontal bool) bool {
-	positions := []Point{}
+	var positions []Point
 	for i := 0; i < ship.Size; i++ {
 		x := start.X
 		y := start.Y
@@ -57,20 +57,20 @@ func (g *Game) attack(p Point) (string, bool) {
 				if p == pos { // attack point is in the ship's occupied points
 					s.Hits++ //increase hit count and used by adjust ship is gone or not
 					if s.Hits == s.Size {
-						return fmt.Sprintf("You sunk my %s!", s.Name), true
+						return fmt.Sprintf(SunkStr, s.Name), true
 					}
-					return "Hit", true
+					return HitStr, true
 				}
 			}
 		}
 	case Empty: //Empty -> Miss
 		g.Board.Grid[p.X][p.Y] = Miss
-		return "Miss", false
+		return MissStr, false
 	case Hit, Miss:
-		return "already attacked", false
+		return AttackedStr, false
 	}
 
-	return "Miss", false
+	return MissStr, false
 }
 
 // AllShipSunk check all ships are destroyed or not
