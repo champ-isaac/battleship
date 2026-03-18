@@ -191,3 +191,5 @@ go.work.sum
 
 # env file
 
+outputs/
+
