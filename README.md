@@ -1,13 +1,20 @@
 # Battleship 
 The classic, grid-based game of naval warfare.
 
-Each player starts with an empty 10x10 grid. Rows are identifed with the letters A-J, columns by the numbers 1-10. Each player places all of their ships on their grid. They then take turns firing at positions on the grid until either _all_ of their opponent's ships are sunk or their own ships are all sunk.
+Each player starts with an empty NxN grid. Rows are identified with the letters such as A-J, columns by the numbers such as 1-10. Each player places all of their ships on their grid. They then take turns firing at positions on the grid until either _all_ of their opponent's ships are sunk or their own ships are all sunk.
 
 https://en.wikipedia.org/wiki/Battleship_(game)
 
 ## This project
 
-Instead of a two-player version of the game this project is instead to implement a single player CLI version that accepts input files and produces the expected output as described below.
+This game supports 2–4 players playing together.
+At the beginning of the game, each player must place their ships on the board.
+
+The game waits until all players have finished placing their ships, and then the match begins.
+
+This is a turn-based game. In each turn, every player submits a fire command. After the last player has submitted their command, the system processes all fire positions, determines whether each shot is a hit, miss, or sunk ship, and returns the results to all players.
+
+The game ends when either all grid positions have been fired upon or all ships of any one player have been destroyed.
 
 ### Board
 
