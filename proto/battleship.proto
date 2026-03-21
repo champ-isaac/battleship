@@ -1,0 +1,29 @@
+syntax = "proto3";
+package proto;
+option go_package="github.com/champ-isaac/battleship;proto";
+
+service AIService {
+  rpc PlaceShips(PlaceShipsRequest) returns (PlaceShipsResponse);
+  rpc Fire(NextMoveRequest) returns (NextMoveResponse);
+}
+
+message PlaceShipsRequest {
+  int32 board_size = 1;
+}
+
+message PlaceShipsResponse {
+  repeated ShipPlacement placements = 1; // Carrier right A1
+}
+
+message NextMoveRequest {
+  repeated string attacked = 1; //coordinates already tried
+  repeated string hits = 2; // which ones were hits
+}
+
+message NextMoveResponse {
+  string coordinate = 1; //B5
+}
+
+message ShipPlacement {
+  string command = 1;
+}

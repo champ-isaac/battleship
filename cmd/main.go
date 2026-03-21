@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/champ-isaac/interview_proj_api/battleship"
+	"github.com/champ-isaac/battleship/battleship"
 	"golang.org/x/sync/errgroup"
 )
 
