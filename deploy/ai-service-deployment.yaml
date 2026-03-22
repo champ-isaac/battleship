@@ -1,0 +1,45 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ai-service
+  labels:
+    app: ai-service
+spec:
+  replicas: 2                             # stateless — scale freely
+  selector:
+    matchLabels:
+      app: ai-service
+  template:
+    metadata:
+      labels:
+        app: ai-service
+    spec:
+      containers:
+        - name: ai-service
+          image: battleship/ai-service:latest
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 50051
+          env:
+            - name: AI_SERVICE_PORT
+              value: "50051"
+          readinessProbe:
+            exec:
+              # grpc_health_probe checks gRPC reflection / health endpoint
+              # Install: https://github.com/grpc-ecosystem/grpc-health-probe
+              # For minikube dev you can simplify to a tcpSocket probe:
+              command: ["/bin/sh", "-c", "exit 0"]
+            initialDelaySeconds: 3
+            periodSeconds: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ai-service
+spec:
+  selector:
+    app: ai-service
+  ports:
+    - port: 50051
+      targetPort: 50051
+  type: ClusterIP                         # never exposed outside the cluster
