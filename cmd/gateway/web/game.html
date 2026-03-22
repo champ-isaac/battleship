@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Battleship — Game</title>
+    <style>
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            font-family: system-ui, sans-serif;
+            background: #0a1628;
+            color: #e2e8f0;
+            min-height: 100vh;
+            padding: 1rem;
+        }
+
+        /* ── top bar ── */
+        header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 1.25rem;
+        }
+        header h1 { font-size: 1.2rem; color: #64b5f6; letter-spacing: 0.08em; }
+        #player-label { font-size: 0.85rem; color: #90a4ae; }
+        #status-badge {
+            font-size: 0.78rem;
+            font-weight: 600;
+            padding: 0.25rem 0.7rem;
+            border-radius: 20px;
+            background: #1e3a5f;
+            color: #64b5f6;
+            letter-spacing: 0.04em;
+        }
+
+        /* ── layout ── */
+        .boards {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1.5rem;
+            max-width: 860px;
+            margin: 0 auto 1.5rem;
+        }
+        @media (max-width: 620px) {
+            .boards { grid-template-columns: 1fr; }
+        }
+
+        .board-wrap h2 {
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: #90a4ae;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            margin-bottom: 0.5rem;
+        }
+
+        /* ── grid ── */
+        .grid-outer {
+            display: inline-block;
+            border: 1px solid #1e3a5f;
+            border-radius: 8px;
+            overflow: hidden;
+            width: 100%;
+        }
+        .grid-table {
+            width: 100%;
+            border-collapse: collapse;
+            table-layout: fixed;
+        }
+        .grid-table td, .grid-table th {
+            border: 1px solid #1a2f4a;
+            text-align: center;
+            padding: 0;
+            font-size: 0.7rem;
+            line-height: 1;
+        }
+        .grid-table th {
+            background: #0d1b2e;
+            color: #546e7a;
+            font-weight: 500;
+            height: 22px;
+            width: 22px;
+        }
+        .grid-table td {
+            height: 30px;
+            cursor: default;
+            background: #0d1b2e;
+            transition: background 0.1s;
+            position: relative;
+            user-select: none;
+        }
+
+        /* enemy board cells are clickable during battle */
+        .enemy-grid td.clickable {
+            cursor: crosshair;
+        }
+        .enemy-grid td.clickable:hover {
+            background: #152d4a;
+        }
+
+        /* cell states */
+        td.cell-ship   { background: #1a3a5c; }
+        td.cell-hit    { background: #c62828; color: #fff; }
+        td.cell-miss   { background: #1e3a5f; color: #546e7a; }
+        td.cell-hit::after  { content: '✕'; font-size: 0.85rem; }
+        td.cell-miss::after { content: '·'; font-size: 1.2rem; }
+
+        /* placing-phase ship direction indicator */
+        td.cell-preview { background: #1b3d5c; }
+
+        /* ── ship placement panel ── */
+        #place-panel {
+            max-width: 860px;
+            margin: 0 auto 1.5rem;
+            background: #112240;
+            border: 1px solid #1e3a5f;
+            border-radius: 8px;
+            padding: 1rem 1.25rem;
+        }
+        #place-panel h3 { font-size: 0.85rem; color: #90a4ae; margin-bottom: 0.75rem; }
+
+        .ship-list {
+            display: flex;
+            gap: 0.5rem;
+            flex-wrap: wrap;
+            margin-bottom: 0.75rem;
+        }
+        .ship-btn {
+            padding: 0.3rem 0.7rem;
+            border-radius: 20px;
+            border: 1px solid #1e3a5f;
+            background: #0d1b2e;
+            color: #90a4ae;
+            font-size: 0.8rem;
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+        .ship-btn.selected { background: #1565c0; border-color: #1976d2; color: #fff; }
+        .ship-btn.placed   { background: #1b3a1b; border-color: #2e7d32; color: #66bb6a; cursor: default; }
+
+        .dir-toggle {
+            display: flex;
+            gap: 0.5rem;
+            align-items: center;
+            margin-bottom: 0.5rem;
+            font-size: 0.82rem;
+            color: #90a4ae;
+        }
+        .dir-btn {
+            padding: 0.2rem 0.6rem;
+            border-radius: 4px;
+            border: 1px solid #1e3a5f;
+            background: #0d1b2e;
+            color: #90a4ae;
+            font-size: 0.8rem;
+            cursor: pointer;
+        }
+        .dir-btn.active { background: #1565c0; border-color: #1976d2; color: #fff; }
+
+        #place-hint { font-size: 0.78rem; color: #546e7a; margin-top: 0.25rem; }
+
+        /* ── log ── */
+        #log-panel {
+            max-width: 860px;
+            margin: 0 auto;
+            background: #112240;
+            border: 1px solid #1e3a5f;
+            border-radius: 8px;
+            padding: 0.75rem 1rem;
+            height: 130px;
+            overflow-y: auto;
+        }
+        .log-entry {
+            font-size: 0.8rem;
+            padding: 0.15rem 0;
+            border-bottom: 1px solid #1a2f4a;
+            display: flex;
+            gap: 0.5rem;
+        }
+        .log-who { min-width: 48px; font-weight: 600; }
+        .log-who.player { color: #64b5f6; }
+        .log-who.ai     { color: #ef9a9a; }
+        .log-coord { color: #90a4ae; min-width: 28px; }
+        .log-result { flex: 1; }
+        .log-result.hit  { color: #ef9a9a; }
+        .log-result.miss { color: #546e7a; }
+        .log-result.sunk { color: #ffd54f; font-weight: 600; }
+
+        /* ── overlay ── */
+        #overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,0.75);
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+        }
+        #overlay.show { display: flex; }
+        .overlay-card {
+            background: #112240;
+            border: 1px solid #1e3a5f;
+            border-radius: 12px;
+            padding: 2rem 2.5rem;
+            text-align: center;
+            max-width: 340px;
+        }
+        .overlay-card h2 { font-size: 1.5rem; margin-bottom: 0.5rem; }
+        .overlay-card p  { color: #90a4ae; font-size: 0.9rem; margin-bottom: 1.25rem; }
+        .overlay-card button {
+            padding: 0.6rem 1.5rem;
+            background: #1565c0;
+            border: none;
+            border-radius: 6px;
+            color: #fff;
+            font-size: 0.95rem;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <h1>BATTLESHIP</h1>
+    <span id="player-label"></span>
+    <span id="status-badge">Connecting…</span>
+</header>
+
+<!-- Ship placement controls (hidden after battle starts) -->
+<div id="place-panel">
+    <h3>Place your ships — click a cell on your board</h3>
+    <div class="ship-list" id="ship-list"></div>
+    <div class="dir-toggle">
+        Direction:
+        <button class="dir-btn active" id="dir-right" onclick="setDir('right')">Right</button>
+        <button class="dir-btn" id="dir-down" onclick="setDir('down')">Down</button>
+    </div>
+    <p id="place-hint">Select a ship above, then click a cell to place it.</p>
+</div>
+
+<!-- Game boards -->
+<div class="boards">
+    <div class="board-wrap">
+        <h2>Your board</h2>
+        <div class="grid-outer">
+            <table class="grid-table" id="player-grid"></table>
+        </div>
+    </div>
+    <div class="board-wrap">
+        <h2>Enemy waters</h2>
+        <div class="grid-outer">
+            <table class="grid-table enemy-grid" id="enemy-grid"></table>
+        </div>
+    </div>
+</div>
+
+<!-- Turn log -->
+<div id="log-panel"></div>
+
+<!-- Win/lose overlay -->
+<div id="overlay">
+    <div class="overlay-card">
+        <h2 id="overlay-title"></h2>
+        <p id="overlay-msg"></p>
+        <button onclick="playAgain()">Play again</button>
+    </div>
+</div>
+
+<script>
+    // ── config ────────────────────────────────────────────────────────────────────
+    const BOARD_SIZE = 10;
+    const SHIPS = [
+        { name: 'Carrier',    size: 5 },
+        { name: 'Battleship', size: 4 },
+        { name: 'Cruiser',    size: 3 },
+        { name: 'Submarine',  size: 3 },
+        { name: 'Destroyer',  size: 2 },
+    ];
+    const ROWS = 'ABCDEFGHIJ'.split('');
+    const COLS = Array.from({ length: BOARD_SIZE }, (_, i) => i + 1);
+
+    // ── state ─────────────────────────────────────────────────────────────────────
+    let ws = null;
+    let phase = 'placing';         // placing | battle | over
+    let selectedShip = null;       // index into SHIPS
+    let direction = 'right';       // 'right' | 'down'
+    let placedSet = new Set();     // ship names already placed
+    let myBoardState = Array.from({ length: BOARD_SIZE }, () => Array(BOARD_SIZE).fill('empty'));
+    let enemyBoardState = Array.from({ length: BOARD_SIZE }, () => Array(BOARD_SIZE).fill('empty'));
+    let pendingFire = false;       // prevent double-clicks
+
+    // ── init ──────────────────────────────────────────────────────────────────────
+    const token = sessionStorage.getItem('bs_token');
+    const username = sessionStorage.getItem('bs_user');
+
+    if (!token) {
+        window.location.href = '/';
+    }
+
+    document.getElementById('player-label').textContent = username;
+    buildGrids();
+    buildShipList();
+    connectWS();
+
+    // ── WebSocket ─────────────────────────────────────────────────────────────────
+    function connectWS() {
+        const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+        ws = new WebSocket(`${proto}://${location.host}/ws?token=${token}`);
+
+        ws.onopen = () => setStatus('Place your ships', '#64b5f6');
+
+        ws.onmessage = e => {
+            const msg = JSON.parse(e.data);
+            handleServerMsg(msg);
+        };
+
+        ws.onclose = () => {
+            setStatus('Disconnected', '#ef9a9a');
+        };
+
+        ws.onerror = () => setStatus('Connection error', '#ef9a9a');
+    }
+
+    function send(type, payload) {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type, payload }));
+        }
+    }
+
+    // ── server message handler ────────────────────────────────────────────────────
+    function handleServerMsg(msg) {
+        switch (msg.type) {
+
+            case 'placed':
+                // Mark ship as placed in the UI
+                const shipName = msg.place_result.replace('Placed ', '');
+                placedSet.add(shipName);
+                renderShipList();
+                setStatus(`Placed ${msg.ships_placed}/${SHIPS.length} ships`, '#64b5f6');
+                break;
+
+            case 'battle_start':
+                phase = 'battle';
+                document.getElementById('place-panel').style.display = 'none';
+                setStatus("Your turn — fire!", '#80cbc4');
+                makeEnemyClickable(true);
+                break;
+
+            case 'fire_result':
+                // Player's shot
+                applyShot('enemy', msg.player_coord, msg.player_result);
+                // AI's shot
+                applyShot('player', msg.ai_coord, msg.ai_result);
+                // Log both
+                logEntry('player', msg.player_coord, msg.player_result);
+                logEntry('ai',     msg.ai_coord,     msg.ai_result, msg.ai_strategy);
+                setStatus("Your turn — fire!", '#80cbc4');
+                pendingFire = false;
+                break;
+
+            case 'game_over':
+                // Apply final shots
+                if (msg.player_coord) applyShot('enemy', msg.player_coord, msg.player_result);
+                if (msg.ai_coord)     applyShot('player', msg.ai_coord,    msg.ai_result);
+                if (msg.player_coord) logEntry('player', msg.player_coord, msg.player_result);
+                if (msg.ai_coord)     logEntry('ai',     msg.ai_coord,     msg.ai_result);
+
+                phase = 'over';
+                makeEnemyClickable(false);
+
+                const won = msg.winner === 'player';
+                setStatus(won ? 'Victory!' : 'Defeated', won ? '#80cbc4' : '#ef9a9a');
+                showOverlay(won);
+                break;
+
+            case 'error':
+                logEntry('sys', '', msg.error);
+                pendingFire = false;
+                break;
+        }
+    }
+
+    // ── board rendering ───────────────────────────────────────────────────────────
+    function buildGrids() {
+        buildGrid('player-grid', false);
+        buildGrid('enemy-grid', true);
+    }
+
+    function buildGrid(id, isEnemy) {
+        const table = document.getElementById(id);
+        table.innerHTML = '';
+
+        // Header row: blank + 1..10
+        const hrow = table.insertRow();
+        hrow.insertCell().outerHTML = '<th></th>';
+        COLS.forEach(c => { const th = document.createElement('th'); th.textContent = c; hrow.appendChild(th); });
+
+        ROWS.forEach((r, ri) => {
+            const row = table.insertRow();
+            const th = document.createElement('th');
+            th.textContent = r;
+            row.appendChild(th);
+
+            COLS.forEach((c, ci) => {
+                const td = row.insertCell();
+                td.dataset.row = ri;
+                td.dataset.col = ci;
+
+                if (isEnemy) {
+                    td.onclick = () => onEnemyCellClick(ri, ci);
+                } else {
+                    td.onclick = () => onPlayerCellClick(ri, ci);
+                    td.onmouseenter = () => onPlayerCellHover(ri, ci, true);
+                    td.onmouseleave = () => onPlayerCellHover(ri, ci, false);
+                }
+            });
+        });
+    }
+
+    function getCell(gridId, row, col) {
+        const table = document.getElementById(gridId);
+        // +1 because row 0 is the header row
+        return table.rows[row + 1]?.cells[col + 1];
+    }
+
+    function applyShot(board, coord, result) {
+        if (!coord) return;
+        const row = coord.charCodeAt(0) - 65;
+        const col = parseInt(coord.slice(1)) - 1;
+
+        const gridId = board === 'enemy' ? 'enemy-grid' : 'player-grid';
+        const state  = board === 'enemy' ? enemyBoardState : myBoardState;
+        const cell   = getCell(gridId, row, col);
+        if (!cell) return;
+
+        const isHit = result && (result.startsWith('Hit') || result.includes('sunk'));
+        const cls   = isHit ? 'cell-hit' : 'cell-miss';
+        cell.className = cls;
+        state[row][col] = isHit ? 'hit' : 'miss';
+    }
+
+    // ── placement interaction ─────────────────────────────────────────────────────
+    function onPlayerCellClick(row, col) {
+        if (phase !== 'placing' || selectedShip === null) return;
+        const ship = SHIPS[selectedShip];
+        if (placedSet.has(ship.name)) return;
+
+        // Build command string exactly matching PlaceShipCommand() format:
+        // "<ShipName> <direction> <coordinate>"
+        const coord = `${ROWS[row]}${col + 1}`;
+        const payload = `${ship.name} ${direction} ${coord}`;
+
+        send('place', payload);
+        clearPreview();
+    }
+
+    function onPlayerCellHover(row, col, entering) {
+        if (phase !== 'placing' || selectedShip === null) return;
+        const ship = SHIPS[selectedShip];
+        if (placedSet.has(ship.name)) return;
+
+        clearPreview();
+        if (!entering) return;
+
+        for (let i = 0; i < ship.size; i++) {
+            const r = direction === 'down'  ? row + i : row;
+            const c = direction === 'right' ? col + i : col;
+            if (r >= BOARD_SIZE || c >= BOARD_SIZE) break;
+            const cell = getCell('player-grid', r, c);
+            if (cell && !cell.classList.contains('cell-ship')) {
+                cell.classList.add('cell-preview');
+            }
+        }
+    }
+
+    function clearPreview() {
+        document.querySelectorAll('#player-grid .cell-preview').forEach(c => c.classList.remove('cell-preview'));
+    }
+
+    function onEnemyCellClick(row, col) {
+        if (phase !== 'battle' || pendingFire) return;
+        if (enemyBoardState[row][col] !== 'empty') return;
+
+        pendingFire = true;
+        const coord = `${ROWS[row]}${col + 1}`;
+        setStatus('Firing…', '#90a4ae');
+        send('fire', coord);
+    }
+
+    function makeEnemyClickable(on) {
+        document.querySelectorAll('#enemy-grid td').forEach(td => {
+            td.classList.toggle('clickable', on);
+        });
+    }
+
+    // ── ship placement UI ─────────────────────────────────────────────────────────
+    function buildShipList() {
+        const container = document.getElementById('ship-list');
+        SHIPS.forEach((ship, i) => {
+            const btn = document.createElement('button');
+            btn.className = 'ship-btn';
+            btn.id = `ship-btn-${i}`;
+            btn.textContent = `${ship.name} (${ship.size})`;
+            btn.onclick = () => selectShip(i);
+            container.appendChild(btn);
+        });
+    }
+
+    function selectShip(i) {
+        if (placedSet.has(SHIPS[i].name)) return;
+        selectedShip = i;
+        renderShipList();
+        document.getElementById('place-hint').textContent =
+            `Click your board to place the ${SHIPS[i].name} (size ${SHIPS[i].size})`;
+    }
+
+    function renderShipList() {
+        SHIPS.forEach((ship, i) => {
+            const btn = document.getElementById(`ship-btn-${i}`);
+            if (placedSet.has(ship.name)) {
+                btn.className = 'ship-btn placed';
+            } else if (selectedShip === i) {
+                btn.className = 'ship-btn selected';
+            } else {
+                btn.className = 'ship-btn';
+            }
+        });
+    }
+
+    function setDir(d) {
+        direction = d;
+        document.getElementById('dir-right').classList.toggle('active', d === 'right');
+        document.getElementById('dir-down').classList.toggle('active',  d === 'down');
+        clearPreview();
+    }
+
+    // Also mark ship positions on player board when server confirms placement
+    function markShipOnBoard(coord, shipName, dir) {
+        const ship = SHIPS.find(s => s.name === shipName);
+        if (!ship) return;
+        const row = coord.charCodeAt(0) - 65;
+        const col = parseInt(coord.slice(1)) - 1;
+        for (let i = 0; i < ship.size; i++) {
+            const r = dir === 'down'  ? row + i : row;
+            const c = dir === 'right' ? col + i : col;
+            const cell = getCell('player-grid', r, c);
+            if (cell) cell.className = 'cell-ship';
+        }
+    }
+
+    // ── log ───────────────────────────────────────────────────────────────────────
+    function logEntry(who, coord, result, strategy) {
+        const panel = document.getElementById('log-panel');
+        const entry = document.createElement('div');
+        entry.className = 'log-entry';
+
+        const whoEl   = document.createElement('span');
+        whoEl.className = `log-who ${who}`;
+        whoEl.textContent = who === 'player' ? 'You' : who === 'ai' ? 'AI' : 'SYS';
+
+        const coordEl = document.createElement('span');
+        coordEl.className = 'log-coord';
+        coordEl.textContent = coord;
+
+        const resEl = document.createElement('span');
+        const isSunk = result && result.includes('sunk');
+        const isHit  = result && result.startsWith('Hit');
+        resEl.className = 'log-result ' + (isSunk ? 'sunk' : isHit ? 'hit' : 'miss');
+        let resText = result || '';
+        if (strategy && strategy !== 'hunt') resText += ` (${strategy})`;
+        resEl.textContent = resText;
+
+        entry.append(whoEl, coordEl, resEl);
+        panel.appendChild(entry);
+        panel.scrollTop = panel.scrollHeight;
+    }
+
+    // ── overlay ───────────────────────────────────────────────────────────────────
+    function showOverlay(won) {
+        document.getElementById('overlay-title').textContent = won ? 'Victory!' : 'Defeated';
+        document.getElementById('overlay-title').style.color = won ? '#80cbc4' : '#ef9a9a';
+        document.getElementById('overlay-msg').textContent = won
+            ? 'You sank the entire AI fleet!'
+            : 'The AI destroyed your fleet.';
+        document.getElementById('overlay').classList.add('show');
+    }
+
+    function playAgain() {
+        window.location.reload();
+    }
+
+    // ── status badge ──────────────────────────────────────────────────────────────
+    function setStatus(text, color) {
+        const el = document.getElementById('status-badge');
+        el.textContent = text;
+        el.style.color = color || '#64b5f6';
+    }
+</script>
+</body>
+</html>

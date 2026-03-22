@@ -66,8 +66,10 @@ func (x *PlaceShipsRequest) GetBoardSize() int32 {
 }
 
 type PlaceShipsResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Placements    []*ShipPlacement       `protobuf:"bytes,1,rep,name=placements,proto3" json:"placements,omitempty"` // Carrier right A1
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Each string is a ready-to-use PlaceShipCommand payload:
+	// "<ShipName> <direction> <coordinate>"  e.g. "Carrier right A1"
+	Commands      []string `protobuf:"bytes,1,rep,name=commands,proto3" json:"commands,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -102,17 +104,19 @@ func (*PlaceShipsResponse) Descriptor() ([]byte, []int) {
 	return file_battleship_proto_rawDescGZIP(), []int{1}
 }
 
-func (x *PlaceShipsResponse) GetPlacements() []*ShipPlacement {
+func (x *PlaceShipsResponse) GetCommands() []string {
 	if x != nil {
-		return x.Placements
+		return x.Commands
 	}
 	return nil
 }
 
 type NextMoveRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Attacked      []string               `protobuf:"bytes,1,rep,name=attacked,proto3" json:"attacked,omitempty"` //coordinates already tried
-	Hits          []string               `protobuf:"bytes,2,rep,name=hits,proto3" json:"hits,omitempty"`         // which ones were hits
+	Attacked      []string               `protobuf:"bytes,1,rep,name=attacked,proto3" json:"attacked,omitempty"`
+	Hits          []string               `protobuf:"bytes,2,rep,name=hits,proto3" json:"hits,omitempty"`
+	SunkShips     []string               `protobuf:"bytes,3,rep,name=sunk_ships,json=sunkShips,proto3" json:"sunk_ships,omitempty"`
+	BoardSize     int32                  `protobuf:"varint,4,opt,name=board_size,json=boardSize,proto3" json:"board_size,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -161,9 +165,24 @@ func (x *NextMoveRequest) GetHits() []string {
 	return nil
 }
 
+func (x *NextMoveRequest) GetSunkShips() []string {
+	if x != nil {
+		return x.SunkShips
+	}
+	return nil
+}
+
+func (x *NextMoveRequest) GetBoardSize() int32 {
+	if x != nil {
+		return x.BoardSize
+	}
+	return 0
+}
+
 type NextMoveResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Coordinate    string                 `protobuf:"bytes,1,opt,name=coordinate,proto3" json:"coordinate,omitempty"` //B5
+	Coordinate    string                 `protobuf:"bytes,1,opt,name=coordinate,proto3" json:"coordinate,omitempty"` // e.g. "B5"
+	Strategy      string                 `protobuf:"bytes,2,opt,name=strategy,proto3" json:"strategy,omitempty"`     // "hunt" | "target"
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -205,27 +224,35 @@ func (x *NextMoveResponse) GetCoordinate() string {
 	return ""
 }
 
-type ShipPlacement struct {
+func (x *NextMoveResponse) GetStrategy() string {
+	if x != nil {
+		return x.Strategy
+	}
+	return ""
+}
+
+type CreateSessionRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Command       string                 `protobuf:"bytes,1,opt,name=command,proto3" json:"command,omitempty"`
+	Username      string                 `protobuf:"bytes,1,opt,name=username,proto3" json:"username,omitempty"`
+	BoardSize     int32                  `protobuf:"varint,2,opt,name=board_size,json=boardSize,proto3" json:"board_size,omitempty"` // default 10
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *ShipPlacement) Reset() {
-	*x = ShipPlacement{}
+func (x *CreateSessionRequest) Reset() {
+	*x = CreateSessionRequest{}
 	mi := &file_battleship_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *ShipPlacement) String() string {
+func (x *CreateSessionRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*ShipPlacement) ProtoMessage() {}
+func (*CreateSessionRequest) ProtoMessage() {}
 
-func (x *ShipPlacement) ProtoReflect() protoreflect.Message {
+func (x *CreateSessionRequest) ProtoReflect() protoreflect.Message {
 	mi := &file_battleship_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -237,16 +264,450 @@ func (x *ShipPlacement) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use ShipPlacement.ProtoReflect.Descriptor instead.
-func (*ShipPlacement) Descriptor() ([]byte, []int) {
+// Deprecated: Use CreateSessionRequest.ProtoReflect.Descriptor instead.
+func (*CreateSessionRequest) Descriptor() ([]byte, []int) {
 	return file_battleship_proto_rawDescGZIP(), []int{4}
 }
 
-func (x *ShipPlacement) GetCommand() string {
+func (x *CreateSessionRequest) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *CreateSessionRequest) GetBoardSize() int32 {
+	if x != nil {
+		return x.BoardSize
+	}
+	return 0
+}
+
+type CreateSessionResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateSessionResponse) Reset() {
+	*x = CreateSessionResponse{}
+	mi := &file_battleship_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateSessionResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateSessionResponse) ProtoMessage() {}
+
+func (x *CreateSessionResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_battleship_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateSessionResponse.ProtoReflect.Descriptor instead.
+func (*CreateSessionResponse) Descriptor() ([]byte, []int) {
+	return file_battleship_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *CreateSessionResponse) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+type PlaceShipRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	SessionId string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	// Payload passed straight into battleship.PlaceShipCommand():
+	// "<ShipName> <direction> <coordinate>"
+	Command       string `protobuf:"bytes,2,opt,name=command,proto3" json:"command,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PlaceShipRequest) Reset() {
+	*x = PlaceShipRequest{}
+	mi := &file_battleship_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlaceShipRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlaceShipRequest) ProtoMessage() {}
+
+func (x *PlaceShipRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_battleship_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlaceShipRequest.ProtoReflect.Descriptor instead.
+func (*PlaceShipRequest) Descriptor() ([]byte, []int) {
+	return file_battleship_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *PlaceShipRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *PlaceShipRequest) GetCommand() string {
 	if x != nil {
 		return x.Command
 	}
 	return ""
+}
+
+type PlaceShipResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Result        string                 `protobuf:"bytes,1,opt,name=result,proto3" json:"result,omitempty"`                               // "Placed Carrier" or error text
+	ShipsPlaced   int32                  `protobuf:"varint,2,opt,name=ships_placed,json=shipsPlaced,proto3" json:"ships_placed,omitempty"` // running count
+	AllPlaced     bool                   `protobuf:"varint,3,opt,name=all_placed,json=allPlaced,proto3" json:"all_placed,omitempty"`       // true when all 5 ships placed → battle begins
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PlaceShipResponse) Reset() {
+	*x = PlaceShipResponse{}
+	mi := &file_battleship_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlaceShipResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlaceShipResponse) ProtoMessage() {}
+
+func (x *PlaceShipResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_battleship_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlaceShipResponse.ProtoReflect.Descriptor instead.
+func (*PlaceShipResponse) Descriptor() ([]byte, []int) {
+	return file_battleship_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *PlaceShipResponse) GetResult() string {
+	if x != nil {
+		return x.Result
+	}
+	return ""
+}
+
+func (x *PlaceShipResponse) GetShipsPlaced() int32 {
+	if x != nil {
+		return x.ShipsPlaced
+	}
+	return 0
+}
+
+func (x *PlaceShipResponse) GetAllPlaced() bool {
+	if x != nil {
+		return x.AllPlaced
+	}
+	return false
+}
+
+type FireRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	Coordinate    string                 `protobuf:"bytes,2,opt,name=coordinate,proto3" json:"coordinate,omitempty"` // e.g. "B5"
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FireRequest) Reset() {
+	*x = FireRequest{}
+	mi := &file_battleship_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FireRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FireRequest) ProtoMessage() {}
+
+func (x *FireRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_battleship_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FireRequest.ProtoReflect.Descriptor instead.
+func (*FireRequest) Descriptor() ([]byte, []int) {
+	return file_battleship_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *FireRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *FireRequest) GetCoordinate() string {
+	if x != nil {
+		return x.Coordinate
+	}
+	return ""
+}
+
+type FireResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Player's shot at AI board
+	PlayerCoord  string `protobuf:"bytes,1,opt,name=player_coord,json=playerCoord,proto3" json:"player_coord,omitempty"`
+	PlayerResult string `protobuf:"bytes,2,opt,name=player_result,json=playerResult,proto3" json:"player_result,omitempty"` // "Hit" | "Miss" | "Hit\nYou sunk my X!"
+	// AI's shot at player board
+	AiCoord    string `protobuf:"bytes,3,opt,name=ai_coord,json=aiCoord,proto3" json:"ai_coord,omitempty"`
+	AiResult   string `protobuf:"bytes,4,opt,name=ai_result,json=aiResult,proto3" json:"ai_result,omitempty"`
+	AiStrategy string `protobuf:"bytes,5,opt,name=ai_strategy,json=aiStrategy,proto3" json:"ai_strategy,omitempty"` // "hunt" | "target"
+	// Win state — only meaningful when game_over = true
+	GameOver      bool   `protobuf:"varint,6,opt,name=game_over,json=gameOver,proto3" json:"game_over,omitempty"`
+	Winner        string `protobuf:"bytes,7,opt,name=winner,proto3" json:"winner,omitempty"` // "player" | "ai"
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FireResponse) Reset() {
+	*x = FireResponse{}
+	mi := &file_battleship_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FireResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FireResponse) ProtoMessage() {}
+
+func (x *FireResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_battleship_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FireResponse.ProtoReflect.Descriptor instead.
+func (*FireResponse) Descriptor() ([]byte, []int) {
+	return file_battleship_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *FireResponse) GetPlayerCoord() string {
+	if x != nil {
+		return x.PlayerCoord
+	}
+	return ""
+}
+
+func (x *FireResponse) GetPlayerResult() string {
+	if x != nil {
+		return x.PlayerResult
+	}
+	return ""
+}
+
+func (x *FireResponse) GetAiCoord() string {
+	if x != nil {
+		return x.AiCoord
+	}
+	return ""
+}
+
+func (x *FireResponse) GetAiResult() string {
+	if x != nil {
+		return x.AiResult
+	}
+	return ""
+}
+
+func (x *FireResponse) GetAiStrategy() string {
+	if x != nil {
+		return x.AiStrategy
+	}
+	return ""
+}
+
+func (x *FireResponse) GetGameOver() bool {
+	if x != nil {
+		return x.GameOver
+	}
+	return false
+}
+
+func (x *FireResponse) GetWinner() string {
+	if x != nil {
+		return x.Winner
+	}
+	return ""
+}
+
+type GetSessionRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetSessionRequest) Reset() {
+	*x = GetSessionRequest{}
+	mi := &file_battleship_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetSessionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetSessionRequest) ProtoMessage() {}
+
+func (x *GetSessionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_battleship_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetSessionRequest.ProtoReflect.Descriptor instead.
+func (*GetSessionRequest) Descriptor() ([]byte, []int) {
+	return file_battleship_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *GetSessionRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+type GetSessionResponse struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Phase       string                 `protobuf:"bytes,1,opt,name=phase,proto3" json:"phase,omitempty"` // "placing" | "battle" | "over"
+	ShipsPlaced int32                  `protobuf:"varint,2,opt,name=ships_placed,json=shipsPlaced,proto3" json:"ships_placed,omitempty"`
+	Winner      string                 `protobuf:"bytes,3,opt,name=winner,proto3" json:"winner,omitempty"`
+	// Grid cells, row-major (100 ints for 10x10).
+	// Values: 0=Empty 1=Ship 2=Hit 3=Miss
+	PlayerGrid    []int32 `protobuf:"varint,4,rep,packed,name=player_grid,json=playerGrid,proto3" json:"player_grid,omitempty"` // full visibility for player's own board
+	AiGrid        []int32 `protobuf:"varint,5,rep,packed,name=ai_grid,json=aiGrid,proto3" json:"ai_grid,omitempty"`             // only Hit/Miss cells revealed (fog of war)
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetSessionResponse) Reset() {
+	*x = GetSessionResponse{}
+	mi := &file_battleship_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetSessionResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetSessionResponse) ProtoMessage() {}
+
+func (x *GetSessionResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_battleship_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetSessionResponse.ProtoReflect.Descriptor instead.
+func (*GetSessionResponse) Descriptor() ([]byte, []int) {
+	return file_battleship_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *GetSessionResponse) GetPhase() string {
+	if x != nil {
+		return x.Phase
+	}
+	return ""
+}
+
+func (x *GetSessionResponse) GetShipsPlaced() int32 {
+	if x != nil {
+		return x.ShipsPlaced
+	}
+	return 0
+}
+
+func (x *GetSessionResponse) GetWinner() string {
+	if x != nil {
+		return x.Winner
+	}
+	return ""
+}
+
+func (x *GetSessionResponse) GetPlayerGrid() []int32 {
+	if x != nil {
+		return x.PlayerGrid
+	}
+	return nil
+}
+
+func (x *GetSessionResponse) GetAiGrid() []int32 {
+	if x != nil {
+		return x.AiGrid
+	}
+	return nil
 }
 
 var File_battleship_proto protoreflect.FileDescriptor
@@ -256,24 +717,72 @@ const file_battleship_proto_rawDesc = "" +
 	"\x10battleship.proto\x12\x05proto\"2\n" +
 	"\x11PlaceShipsRequest\x12\x1d\n" +
 	"\n" +
-	"board_size\x18\x01 \x01(\x05R\tboardSize\"J\n" +
-	"\x12PlaceShipsResponse\x124\n" +
-	"\n" +
-	"placements\x18\x01 \x03(\v2\x14.proto.ShipPlacementR\n" +
-	"placements\"A\n" +
+	"board_size\x18\x01 \x01(\x05R\tboardSize\"0\n" +
+	"\x12PlaceShipsResponse\x12\x1a\n" +
+	"\bcommands\x18\x01 \x03(\tR\bcommands\"\x7f\n" +
 	"\x0fNextMoveRequest\x12\x1a\n" +
 	"\battacked\x18\x01 \x03(\tR\battacked\x12\x12\n" +
-	"\x04hits\x18\x02 \x03(\tR\x04hits\"2\n" +
+	"\x04hits\x18\x02 \x03(\tR\x04hits\x12\x1d\n" +
+	"\n" +
+	"sunk_ships\x18\x03 \x03(\tR\tsunkShips\x12\x1d\n" +
+	"\n" +
+	"board_size\x18\x04 \x01(\x05R\tboardSize\"N\n" +
 	"\x10NextMoveResponse\x12\x1e\n" +
 	"\n" +
 	"coordinate\x18\x01 \x01(\tR\n" +
-	"coordinate\")\n" +
-	"\rShipPlacement\x12\x18\n" +
-	"\acommand\x18\x01 \x01(\tR\acommand2\x87\x01\n" +
+	"coordinate\x12\x1a\n" +
+	"\bstrategy\x18\x02 \x01(\tR\bstrategy\"Q\n" +
+	"\x14CreateSessionRequest\x12\x1a\n" +
+	"\busername\x18\x01 \x01(\tR\busername\x12\x1d\n" +
+	"\n" +
+	"board_size\x18\x02 \x01(\x05R\tboardSize\"6\n" +
+	"\x15CreateSessionResponse\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\"K\n" +
+	"\x10PlaceShipRequest\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x18\n" +
+	"\acommand\x18\x02 \x01(\tR\acommand\"m\n" +
+	"\x11PlaceShipResponse\x12\x16\n" +
+	"\x06result\x18\x01 \x01(\tR\x06result\x12!\n" +
+	"\fships_placed\x18\x02 \x01(\x05R\vshipsPlaced\x12\x1d\n" +
+	"\n" +
+	"all_placed\x18\x03 \x01(\bR\tallPlaced\"L\n" +
+	"\vFireRequest\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x1e\n" +
+	"\n" +
+	"coordinate\x18\x02 \x01(\tR\n" +
+	"coordinate\"\xe4\x01\n" +
+	"\fFireResponse\x12!\n" +
+	"\fplayer_coord\x18\x01 \x01(\tR\vplayerCoord\x12#\n" +
+	"\rplayer_result\x18\x02 \x01(\tR\fplayerResult\x12\x19\n" +
+	"\bai_coord\x18\x03 \x01(\tR\aaiCoord\x12\x1b\n" +
+	"\tai_result\x18\x04 \x01(\tR\baiResult\x12\x1f\n" +
+	"\vai_strategy\x18\x05 \x01(\tR\n" +
+	"aiStrategy\x12\x1b\n" +
+	"\tgame_over\x18\x06 \x01(\bR\bgameOver\x12\x16\n" +
+	"\x06winner\x18\a \x01(\tR\x06winner\"2\n" +
+	"\x11GetSessionRequest\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\"\x9f\x01\n" +
+	"\x12GetSessionResponse\x12\x14\n" +
+	"\x05phase\x18\x01 \x01(\tR\x05phase\x12!\n" +
+	"\fships_placed\x18\x02 \x01(\x05R\vshipsPlaced\x12\x16\n" +
+	"\x06winner\x18\x03 \x01(\tR\x06winner\x12\x1f\n" +
+	"\vplayer_grid\x18\x04 \x03(\x05R\n" +
+	"playerGrid\x12\x17\n" +
+	"\aai_grid\x18\x05 \x03(\x05R\x06aiGrid2\x8b\x01\n" +
 	"\tAIService\x12A\n" +
 	"\n" +
-	"PlaceShips\x12\x18.proto.PlaceShipsRequest\x1a\x19.proto.PlaceShipsResponse\x127\n" +
-	"\x04Fire\x12\x16.proto.NextMoveRequest\x1a\x17.proto.NextMoveResponseB)Z'github.com/champ-isaac/battleship;protob\x06proto3"
+	"PlaceShips\x12\x18.proto.PlaceShipsRequest\x1a\x19.proto.PlaceShipsResponse\x12;\n" +
+	"\bNextMove\x12\x16.proto.NextMoveRequest\x1a\x17.proto.NextMoveResponse2\x8d\x02\n" +
+	"\vGameService\x12J\n" +
+	"\rCreateSession\x12\x1b.proto.CreateSessionRequest\x1a\x1c.proto.CreateSessionResponse\x12>\n" +
+	"\tPlaceShip\x12\x17.proto.PlaceShipRequest\x1a\x18.proto.PlaceShipResponse\x12/\n" +
+	"\x04Fire\x12\x12.proto.FireRequest\x1a\x13.proto.FireResponse\x12A\n" +
+	"\n" +
+	"GetSession\x12\x18.proto.GetSessionRequest\x1a\x19.proto.GetSessionResponseB)Z'github.com/champ-isaac/battleship;protob\x06proto3"
 
 var (
 	file_battleship_proto_rawDescOnce sync.Once
@@ -287,25 +796,39 @@ func file_battleship_proto_rawDescGZIP() []byte {
 	return file_battleship_proto_rawDescData
 }
 
-var file_battleship_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_battleship_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
 var file_battleship_proto_goTypes = []any{
-	(*PlaceShipsRequest)(nil),  // 0: proto.PlaceShipsRequest
-	(*PlaceShipsResponse)(nil), // 1: proto.PlaceShipsResponse
-	(*NextMoveRequest)(nil),    // 2: proto.NextMoveRequest
-	(*NextMoveResponse)(nil),   // 3: proto.NextMoveResponse
-	(*ShipPlacement)(nil),      // 4: proto.ShipPlacement
+	(*PlaceShipsRequest)(nil),     // 0: proto.PlaceShipsRequest
+	(*PlaceShipsResponse)(nil),    // 1: proto.PlaceShipsResponse
+	(*NextMoveRequest)(nil),       // 2: proto.NextMoveRequest
+	(*NextMoveResponse)(nil),      // 3: proto.NextMoveResponse
+	(*CreateSessionRequest)(nil),  // 4: proto.CreateSessionRequest
+	(*CreateSessionResponse)(nil), // 5: proto.CreateSessionResponse
+	(*PlaceShipRequest)(nil),      // 6: proto.PlaceShipRequest
+	(*PlaceShipResponse)(nil),     // 7: proto.PlaceShipResponse
+	(*FireRequest)(nil),           // 8: proto.FireRequest
+	(*FireResponse)(nil),          // 9: proto.FireResponse
+	(*GetSessionRequest)(nil),     // 10: proto.GetSessionRequest
+	(*GetSessionResponse)(nil),    // 11: proto.GetSessionResponse
 }
 var file_battleship_proto_depIdxs = []int32{
-	4, // 0: proto.PlaceShipsResponse.placements:type_name -> proto.ShipPlacement
-	0, // 1: proto.AIService.PlaceShips:input_type -> proto.PlaceShipsRequest
-	2, // 2: proto.AIService.Fire:input_type -> proto.NextMoveRequest
-	1, // 3: proto.AIService.PlaceShips:output_type -> proto.PlaceShipsResponse
-	3, // 4: proto.AIService.Fire:output_type -> proto.NextMoveResponse
-	3, // [3:5] is the sub-list for method output_type
-	1, // [1:3] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	0,  // 0: proto.AIService.PlaceShips:input_type -> proto.PlaceShipsRequest
+	2,  // 1: proto.AIService.NextMove:input_type -> proto.NextMoveRequest
+	4,  // 2: proto.GameService.CreateSession:input_type -> proto.CreateSessionRequest
+	6,  // 3: proto.GameService.PlaceShip:input_type -> proto.PlaceShipRequest
+	8,  // 4: proto.GameService.Fire:input_type -> proto.FireRequest
+	10, // 5: proto.GameService.GetSession:input_type -> proto.GetSessionRequest
+	1,  // 6: proto.AIService.PlaceShips:output_type -> proto.PlaceShipsResponse
+	3,  // 7: proto.AIService.NextMove:output_type -> proto.NextMoveResponse
+	5,  // 8: proto.GameService.CreateSession:output_type -> proto.CreateSessionResponse
+	7,  // 9: proto.GameService.PlaceShip:output_type -> proto.PlaceShipResponse
+	9,  // 10: proto.GameService.Fire:output_type -> proto.FireResponse
+	11, // 11: proto.GameService.GetSession:output_type -> proto.GetSessionResponse
+	6,  // [6:12] is the sub-list for method output_type
+	0,  // [0:6] is the sub-list for method input_type
+	0,  // [0:0] is the sub-list for extension type_name
+	0,  // [0:0] is the sub-list for extension extendee
+	0,  // [0:0] is the sub-list for field type_name
 }
 
 func init() { file_battleship_proto_init() }
@@ -319,9 +842,9 @@ func file_battleship_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_battleship_proto_rawDesc), len(file_battleship_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   5,
+			NumMessages:   12,
 			NumExtensions: 0,
-			NumServices:   1,
+			NumServices:   2,
 		},
 		GoTypes:           file_battleship_proto_goTypes,
 		DependencyIndexes: file_battleship_proto_depIdxs,

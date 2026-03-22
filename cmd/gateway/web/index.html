@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Battleship — Login</title>
+    <style>
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            font-family: system-ui, sans-serif;
+            background: #0a1628;
+            color: #e2e8f0;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .card {
+            background: #112240;
+            border: 1px solid #1e3a5f;
+            border-radius: 12px;
+            padding: 2.5rem 2rem;
+            width: 100%;
+            max-width: 380px;
+        }
+
+        h1 {
+            font-size: 1.6rem;
+            font-weight: 600;
+            margin-bottom: 0.25rem;
+            letter-spacing: 0.05em;
+            color: #64b5f6;
+        }
+
+        .subtitle { font-size: 0.85rem; color: #90a4ae; margin-bottom: 2rem; }
+
+        .tabs {
+            display: flex;
+            gap: 0;
+            margin-bottom: 1.5rem;
+            border-bottom: 1px solid #1e3a5f;
+        }
+        .tab {
+            flex: 1;
+            padding: 0.5rem;
+            text-align: center;
+            cursor: pointer;
+            font-size: 0.9rem;
+            color: #90a4ae;
+            border-bottom: 2px solid transparent;
+            transition: color 0.15s, border-color 0.15s;
+        }
+        .tab.active { color: #64b5f6; border-bottom-color: #64b5f6; }
+
+        label { display: block; font-size: 0.8rem; color: #90a4ae; margin-bottom: 0.3rem; }
+
+        input[type=text], input[type=password] {
+            width: 100%;
+            background: #0d1b2e;
+            border: 1px solid #1e3a5f;
+            border-radius: 6px;
+            color: #e2e8f0;
+            font-size: 0.95rem;
+            padding: 0.55rem 0.75rem;
+            margin-bottom: 1rem;
+            outline: none;
+            transition: border-color 0.15s;
+        }
+        input:focus { border-color: #64b5f6; }
+
+        button {
+            width: 100%;
+            padding: 0.65rem;
+            background: #1565c0;
+            border: none;
+            border-radius: 6px;
+            color: #fff;
+            font-size: 0.95rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.15s;
+        }
+        button:hover { background: #1976d2; }
+        button:disabled { background: #37474f; cursor: not-allowed; }
+
+        .msg {
+            margin-top: 1rem;
+            font-size: 0.85rem;
+            text-align: center;
+            min-height: 1.2rem;
+        }
+        .msg.error { color: #ef9a9a; }
+        .msg.ok    { color: #80cbc4; }
+    </style>
+</head>
+<body>
+<div class="card">
+    <h1>BATTLESHIP</h1>
+    <p class="subtitle">Naval warfare — player vs AI</p>
+
+    <div class="tabs">
+        <div class="tab active" id="tab-login" onclick="switchTab('login')">Login</div>
+        <div class="tab" id="tab-register" onclick="switchTab('register')">Register</div>
+    </div>
+
+    <div id="form-area">
+        <label for="username">Username</label>
+        <input type="text" id="username" placeholder="your username" autocomplete="username">
+
+        <label for="password">Password</label>
+        <input type="password" id="password" placeholder="••••••" autocomplete="current-password">
+
+        <button id="submit-btn" onclick="submit()">Login</button>
+        <p class="msg" id="msg"></p>
+    </div>
+</div>
+
+<script>
+    let mode = 'login';
+
+    function switchTab(tab) {
+        mode = tab;
+        document.getElementById('tab-login').classList.toggle('active', tab === 'login');
+        document.getElementById('tab-register').classList.toggle('active', tab === 'register');
+        document.getElementById('submit-btn').textContent = tab === 'login' ? 'Login' : 'Register';
+        document.getElementById('msg').textContent = '';
+    }
+
+    async function submit() {
+        const username = document.getElementById('username').value.trim();
+        const password = document.getElementById('password').value;
+        const msg = document.getElementById('msg');
+        const btn = document.getElementById('submit-btn');
+
+        if (!username || !password) {
+            showMsg('Username and password required', 'error');
+            return;
+        }
+
+        btn.disabled = true;
+        msg.textContent = '';
+
+        const url = mode === 'login' ? '/auth/login' : '/auth/register';
+        try {
+            const res = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username, password })
+            });
+            const data = await res.json();
+
+            if (!res.ok) {
+                showMsg(data.error || 'Something went wrong', 'error');
+                return;
+            }
+
+            if (mode === 'register') {
+                showMsg('Account created! Logging you in…', 'ok');
+                // Auto-login after register
+                const loginRes = await fetch('/auth/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username, password })
+                });
+                const loginData = await loginRes.json();
+                if (!loginRes.ok) { showMsg(loginData.error, 'error'); return; }
+                saveAndRedirect(loginData.token, username);
+            } else {
+                saveAndRedirect(data.token, username);
+            }
+        } catch (e) {
+            showMsg('Network error — is the server running?', 'error');
+        } finally {
+            btn.disabled = false;
+        }
+    }
+
+    function saveAndRedirect(token, username) {
+        sessionStorage.setItem('bs_token', token);
+        sessionStorage.setItem('bs_user', username);
+        window.location.href = '/game.html';
+    }
+
+    function showMsg(text, cls) {
+        const el = document.getElementById('msg');
+        el.textContent = text;
+        el.className = 'msg ' + cls;
+    }
+
+    // Allow Enter key to submit
+    document.addEventListener('keydown', e => { if (e.key === 'Enter') submit(); });
+</script>
+</body>
+</html>

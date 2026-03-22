@@ -2,9 +2,16 @@ syntax = "proto3";
 package proto;
 option go_package="github.com/champ-isaac/battleship;proto";
 
+// ── AI Service ────────────────────────────────────────────────────────────────
+// Called internally by GameService only. Never exposed outside the cluster.
+
 service AIService {
+  // PlaceShips returns random ship placement commands for the AI board.
   rpc PlaceShips(PlaceShipsRequest) returns (PlaceShipsResponse);
-  rpc Fire(NextMoveRequest) returns (NextMoveResponse);
+
+  // NextMove returns the coordinate the AI wants to fire at next.
+  // Fully stateless — caller passes complete history each time.
+  rpc NextMove(NextMoveRequest) returns (NextMoveResponse);
 }
 
 message PlaceShipsRequest {
@@ -12,18 +19,101 @@ message PlaceShipsRequest {
 }
 
 message PlaceShipsResponse {
-  repeated ShipPlacement placements = 1; // Carrier right A1
+  // Each string is a ready-to-use PlaceShipCommand payload:
+  // "<ShipName> <direction> <coordinate>"  e.g. "Carrier right A1"
+  repeated string commands = 1;
 }
 
 message NextMoveRequest {
-  repeated string attacked = 1; //coordinates already tried
-  repeated string hits = 2; // which ones were hits
+  repeated string attacked   = 1;
+  repeated string hits       = 2;
+  repeated string sunk_ships = 3;
+  int32           board_size = 4;
 }
 
 message NextMoveResponse {
-  string coordinate = 1; //B5
+  string coordinate = 1; // e.g. "B5"
+  string strategy   = 2; // "hunt" | "target"
 }
 
-message ShipPlacement {
-  string command = 1;
+// ── Game Service ──────────────────────────────────────────────────────────────
+// Called by the Gateway over gRPC. Owns all session state.
+
+service GameService {
+  // CreateSession initialises a new game: creates two boards, asks AIService
+  // to place ships on the AI board, returns a session ID.
+  rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse);
+
+  // PlaceShip places one of the player's ships on their board.
+  rpc PlaceShip(PlaceShipRequest) returns (PlaceShipResponse);
+
+  // Fire executes one full turn: player fires at AI board, AI fires back.
+  rpc Fire(FireRequest) returns (FireResponse);
+
+  // GetSession returns current session state (useful for reconnects).
+  rpc GetSession(GetSessionRequest) returns (GetSessionResponse);
+}
+
+// ── CreateSession ─────────────────────────────────────────────────────────────
+
+message CreateSessionRequest {
+  string username   = 1;
+  int32  board_size = 2; // default 10
+}
+
+message CreateSessionResponse {
+  string session_id = 1;
+}
+
+// ── PlaceShip ─────────────────────────────────────────────────────────────────
+
+message PlaceShipRequest {
+  string session_id = 1;
+  // Payload passed straight into battleship.PlaceShipCommand():
+  // "<ShipName> <direction> <coordinate>"
+  string command    = 2;
+}
+
+message PlaceShipResponse {
+  string result       = 1; // "Placed Carrier" or error text
+  int32  ships_placed = 2; // running count
+  bool   all_placed   = 3; // true when all 5 ships placed → battle begins
+}
+
+// ── Fire ──────────────────────────────────────────────────────────────────────
+
+message FireRequest {
+  string session_id = 1;
+  string coordinate = 2; // e.g. "B5"
+}
+
+message FireResponse {
+  // Player's shot at AI board
+  string player_coord  = 1;
+  string player_result = 2; // "Hit" | "Miss" | "Hit\nYou sunk my X!"
+
+  // AI's shot at player board
+  string ai_coord    = 3;
+  string ai_result   = 4;
+  string ai_strategy = 5; // "hunt" | "target"
+
+  // Win state — only meaningful when game_over = true
+  bool   game_over = 6;
+  string winner    = 7; // "player" | "ai"
+}
+
+// ── GetSession ────────────────────────────────────────────────────────────────
+
+message GetSessionRequest {
+  string session_id = 1;
+}
+
+message GetSessionResponse {
+  string phase        = 1; // "placing" | "battle" | "over"
+  int32  ships_placed = 2;
+  string winner       = 3;
+  // Grid cells, row-major (100 ints for 10x10).
+  // Values: 0=Empty 1=Ship 2=Hit 3=Miss
+  repeated int32 player_grid = 4; // full visibility for player's own board
+  repeated int32 ai_grid     = 5; // only Hit/Miss cells revealed (fog of war)
 }

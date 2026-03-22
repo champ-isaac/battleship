@@ -20,15 +20,18 @@ const _ = grpc.SupportPackageIsVersion9
 
 const (
 	AIService_PlaceShips_FullMethodName = "/proto.AIService/PlaceShips"
-	AIService_Fire_FullMethodName       = "/proto.AIService/Fire"
+	AIService_NextMove_FullMethodName   = "/proto.AIService/NextMove"
 )
 
 // AIServiceClient is the client API for AIService service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type AIServiceClient interface {
+	// PlaceShips returns random ship placement commands for the AI board.
 	PlaceShips(ctx context.Context, in *PlaceShipsRequest, opts ...grpc.CallOption) (*PlaceShipsResponse, error)
-	Fire(ctx context.Context, in *NextMoveRequest, opts ...grpc.CallOption) (*NextMoveResponse, error)
+	// NextMove returns the coordinate the AI wants to fire at next.
+	// Fully stateless — caller passes complete history each time.
+	NextMove(ctx context.Context, in *NextMoveRequest, opts ...grpc.CallOption) (*NextMoveResponse, error)
 }
 
 type aIServiceClient struct {
@@ -49,10 +52,10 @@ func (c *aIServiceClient) PlaceShips(ctx context.Context, in *PlaceShipsRequest,
 	return out, nil
 }
 
-func (c *aIServiceClient) Fire(ctx context.Context, in *NextMoveRequest, opts ...grpc.CallOption) (*NextMoveResponse, error) {
+func (c *aIServiceClient) NextMove(ctx context.Context, in *NextMoveRequest, opts ...grpc.CallOption) (*NextMoveResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(NextMoveResponse)
-	err := c.cc.Invoke(ctx, AIService_Fire_FullMethodName, in, out, cOpts...)
+	err := c.cc.Invoke(ctx, AIService_NextMove_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -63,8 +66,11 @@ func (c *aIServiceClient) Fire(ctx context.Context, in *NextMoveRequest, opts ..
 // All implementations must embed UnimplementedAIServiceServer
 // for forward compatibility.
 type AIServiceServer interface {
+	// PlaceShips returns random ship placement commands for the AI board.
 	PlaceShips(context.Context, *PlaceShipsRequest) (*PlaceShipsResponse, error)
-	Fire(context.Context, *NextMoveRequest) (*NextMoveResponse, error)
+	// NextMove returns the coordinate the AI wants to fire at next.
+	// Fully stateless — caller passes complete history each time.
+	NextMove(context.Context, *NextMoveRequest) (*NextMoveResponse, error)
 	mustEmbedUnimplementedAIServiceServer()
 }
 
@@ -78,8 +84,8 @@ type UnimplementedAIServiceServer struct{}
 func (UnimplementedAIServiceServer) PlaceShips(context.Context, *PlaceShipsRequest) (*PlaceShipsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method PlaceShips not implemented")
 }
-func (UnimplementedAIServiceServer) Fire(context.Context, *NextMoveRequest) (*NextMoveResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method Fire not implemented")
+func (UnimplementedAIServiceServer) NextMove(context.Context, *NextMoveRequest) (*NextMoveResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method NextMove not implemented")
 }
 func (UnimplementedAIServiceServer) mustEmbedUnimplementedAIServiceServer() {}
 func (UnimplementedAIServiceServer) testEmbeddedByValue()                   {}
@@ -120,20 +126,20 @@ func _AIService_PlaceShips_Handler(srv interface{}, ctx context.Context, dec fun
 	return interceptor(ctx, in, info, handler)
 }
 
-func _AIService_Fire_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+func _AIService_NextMove_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(NextMoveRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(AIServiceServer).Fire(ctx, in)
+		return srv.(AIServiceServer).NextMove(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: AIService_Fire_FullMethodName,
+		FullMethod: AIService_NextMove_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(AIServiceServer).Fire(ctx, req.(*NextMoveRequest))
+		return srv.(AIServiceServer).NextMove(ctx, req.(*NextMoveRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -150,8 +156,234 @@ var AIService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _AIService_PlaceShips_Handler,
 		},
 		{
+			MethodName: "NextMove",
+			Handler:    _AIService_NextMove_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "battleship.proto",
+}
+
+const (
+	GameService_CreateSession_FullMethodName = "/proto.GameService/CreateSession"
+	GameService_PlaceShip_FullMethodName     = "/proto.GameService/PlaceShip"
+	GameService_Fire_FullMethodName          = "/proto.GameService/Fire"
+	GameService_GetSession_FullMethodName    = "/proto.GameService/GetSession"
+)
+
+// GameServiceClient is the client API for GameService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+type GameServiceClient interface {
+	// CreateSession initialises a new game: creates two boards, asks AIService
+	// to place ships on the AI board, returns a session ID.
+	CreateSession(ctx context.Context, in *CreateSessionRequest, opts ...grpc.CallOption) (*CreateSessionResponse, error)
+	// PlaceShip places one of the player's ships on their board.
+	PlaceShip(ctx context.Context, in *PlaceShipRequest, opts ...grpc.CallOption) (*PlaceShipResponse, error)
+	// Fire executes one full turn: player fires at AI board, AI fires back.
+	Fire(ctx context.Context, in *FireRequest, opts ...grpc.CallOption) (*FireResponse, error)
+	// GetSession returns current session state (useful for reconnects).
+	GetSession(ctx context.Context, in *GetSessionRequest, opts ...grpc.CallOption) (*GetSessionResponse, error)
+}
+
+type gameServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewGameServiceClient(cc grpc.ClientConnInterface) GameServiceClient {
+	return &gameServiceClient{cc}
+}
+
+func (c *gameServiceClient) CreateSession(ctx context.Context, in *CreateSessionRequest, opts ...grpc.CallOption) (*CreateSessionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreateSessionResponse)
+	err := c.cc.Invoke(ctx, GameService_CreateSession_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *gameServiceClient) PlaceShip(ctx context.Context, in *PlaceShipRequest, opts ...grpc.CallOption) (*PlaceShipResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PlaceShipResponse)
+	err := c.cc.Invoke(ctx, GameService_PlaceShip_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *gameServiceClient) Fire(ctx context.Context, in *FireRequest, opts ...grpc.CallOption) (*FireResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(FireResponse)
+	err := c.cc.Invoke(ctx, GameService_Fire_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *gameServiceClient) GetSession(ctx context.Context, in *GetSessionRequest, opts ...grpc.CallOption) (*GetSessionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetSessionResponse)
+	err := c.cc.Invoke(ctx, GameService_GetSession_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// GameServiceServer is the server API for GameService service.
+// All implementations must embed UnimplementedGameServiceServer
+// for forward compatibility.
+type GameServiceServer interface {
+	// CreateSession initialises a new game: creates two boards, asks AIService
+	// to place ships on the AI board, returns a session ID.
+	CreateSession(context.Context, *CreateSessionRequest) (*CreateSessionResponse, error)
+	// PlaceShip places one of the player's ships on their board.
+	PlaceShip(context.Context, *PlaceShipRequest) (*PlaceShipResponse, error)
+	// Fire executes one full turn: player fires at AI board, AI fires back.
+	Fire(context.Context, *FireRequest) (*FireResponse, error)
+	// GetSession returns current session state (useful for reconnects).
+	GetSession(context.Context, *GetSessionRequest) (*GetSessionResponse, error)
+	mustEmbedUnimplementedGameServiceServer()
+}
+
+// UnimplementedGameServiceServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedGameServiceServer struct{}
+
+func (UnimplementedGameServiceServer) CreateSession(context.Context, *CreateSessionRequest) (*CreateSessionResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateSession not implemented")
+}
+func (UnimplementedGameServiceServer) PlaceShip(context.Context, *PlaceShipRequest) (*PlaceShipResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method PlaceShip not implemented")
+}
+func (UnimplementedGameServiceServer) Fire(context.Context, *FireRequest) (*FireResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Fire not implemented")
+}
+func (UnimplementedGameServiceServer) GetSession(context.Context, *GetSessionRequest) (*GetSessionResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetSession not implemented")
+}
+func (UnimplementedGameServiceServer) mustEmbedUnimplementedGameServiceServer() {}
+func (UnimplementedGameServiceServer) testEmbeddedByValue()                     {}
+
+// UnsafeGameServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to GameServiceServer will
+// result in compilation errors.
+type UnsafeGameServiceServer interface {
+	mustEmbedUnimplementedGameServiceServer()
+}
+
+func RegisterGameServiceServer(s grpc.ServiceRegistrar, srv GameServiceServer) {
+	// If the following call panics, it indicates UnimplementedGameServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&GameService_ServiceDesc, srv)
+}
+
+func _GameService_CreateSession_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateSessionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(GameServiceServer).CreateSession(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: GameService_CreateSession_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(GameServiceServer).CreateSession(ctx, req.(*CreateSessionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _GameService_PlaceShip_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PlaceShipRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(GameServiceServer).PlaceShip(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: GameService_PlaceShip_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(GameServiceServer).PlaceShip(ctx, req.(*PlaceShipRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _GameService_Fire_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(FireRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(GameServiceServer).Fire(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: GameService_Fire_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(GameServiceServer).Fire(ctx, req.(*FireRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _GameService_GetSession_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetSessionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(GameServiceServer).GetSession(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: GameService_GetSession_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(GameServiceServer).GetSession(ctx, req.(*GetSessionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// GameService_ServiceDesc is the grpc.ServiceDesc for GameService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var GameService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "proto.GameService",
+	HandlerType: (*GameServiceServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "CreateSession",
+			Handler:    _GameService_CreateSession_Handler,
+		},
+		{
+			MethodName: "PlaceShip",
+			Handler:    _GameService_PlaceShip_Handler,
+		},
+		{
 			MethodName: "Fire",
-			Handler:    _AIService_Fire_Handler,
+			Handler:    _GameService_Fire_Handler,
+		},
+		{
+			MethodName: "GetSession",
+			Handler:    _GameService_GetSession_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
