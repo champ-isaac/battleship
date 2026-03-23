@@ -1,0 +1,34 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: battleship-ingress
+  annotations:
+    # ── WebSocket support ──────────────────────────────────────────────────────
+    # proxy-http-version 1.1 is required for WebSocket upgrades.
+    nginx.ingress.kubernetes.io/proxy-http-version: "1.1"
+
+    # ── Timeout tuning ────────────────────────────────────────────────────────
+    # These must all be larger than the server-side ping interval (20s) so
+    # nginx never kills an idle-but-alive WebSocket connection.
+    # Values are in seconds.
+    nginx.ingress.kubernetes.io/proxy-connect-timeout: "10"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+
+    # ── Buffer tuning ─────────────────────────────────────────────────────────
+    # Disable response buffering for WebSocket — nginx should pass bytes
+    # through immediately rather than accumulating them in a buffer.
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-request-buffering: "off"
+spec:
+  ingressClassName: nginx
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: gateway
+                port:
+                  number: 8080
