@@ -14,6 +14,23 @@ protoc --plugin=protoc-gen-go=$(go env GOPATH)/bin/protoc-gen-go -I ./proto --go
 ## Configure prerequisites env
 
 ### Versions
+We use colima instead of docker desktop.
+
+colima architecture
+
+```shell
+Colima CLI
+   └─ Lima VM
+       └─ Docker / containerd
+```
+
+docker desktop architecture
+
+```shell
+Docker Desktop App
+   └─ Linux VM
+       └─ Docker Engine
+```
 
 Here is the level structure for minikube, kubernetes and docker
 
@@ -70,4 +87,16 @@ Full instructions:
 minikube delete && \
 minikube config set driver docker && \
 minikube start --kubernetes-version=latest
+```
+
+Check minikube status
+
+```shell
+docker context show && minikube profile list
+```
+
+Expected results
+```shell
+colima
+minikube   docker
 ```

@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/champ-isaac/battleship/battleship"
 	pb "github.com/champ-isaac/battleship/proto"
@@ -117,6 +118,30 @@ type Gateway struct {
 	jwtSecret []byte
 }
 
+// connWriter wraps a websocket.Conn with a mutex so the ping goroutine
+// and the game message handlers never write concurrently (gorilla/websocket
+// connections are not safe for concurrent writes).
+type connWriter struct {
+	mu   sync.Mutex
+	conn *websocket.Conn
+}
+
+func newConnWriter(c *websocket.Conn) *connWriter { return &connWriter{conn: c} }
+
+func (cw *connWriter) writeJSON(v interface{}) error {
+	cw.mu.Lock()
+	defer cw.mu.Unlock()
+	cw.conn.SetWriteDeadline(time.Now().Add(30 * time.Second))
+	return cw.conn.WriteJSON(v)
+}
+
+func (cw *connWriter) ping() error {
+	cw.mu.Lock()
+	defer cw.mu.Unlock()
+	cw.conn.SetWriteDeadline(time.Now().Add(30 * time.Second))
+	return cw.conn.WriteMessage(websocket.PingMessage, nil)
+}
+
 func NewGateway(aiClient pb.AIServiceClient, jwtSecret string) *Gateway {
 	return &Gateway{
 		aiClient:  aiClient,
@@ -124,7 +149,7 @@ func NewGateway(aiClient pb.AIServiceClient, jwtSecret string) *Gateway {
 	}
 }
 
-// ServeHTTP upgrades the connection to WebSocket then drives the game loop.
+// ServeWS upgrades the connection to WebSocket then drives the game loop.
 func (gw *Gateway) ServeWS(w http.ResponseWriter, r *http.Request) {
 	// ── 1. Validate JWT ──────────────────────────────────────────────────────
 	username, err := gw.validateJWT(r)
@@ -135,12 +160,13 @@ func (gw *Gateway) ServeWS(w http.ResponseWriter, r *http.Request) {
 	log.Printf("ws: player %q connected", username)
 
 	// ── 2. Upgrade to WebSocket ──────────────────────────────────────────────
-	conn, err := upgrader.Upgrade(w, r, nil)
+	rawConn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		log.Printf("ws: upgrade error for %q: %v", username, err)
 		return
 	}
-	defer conn.Close()
+	defer rawConn.Close()
+	cw := newConnWriter(rawConn)
 
 	// ── 3. Create session + ask AI to place its ships via gRPC ───────────────
 	sess := newSession()
@@ -148,36 +174,65 @@ func (gw *Gateway) ServeWS(w http.ResponseWriter, r *http.Request) {
 
 	aiPlacements, err := gw.aiClient.PlaceShips(ctx, &pb.PlaceShipsRequest{BoardSize: boardSize})
 	if err != nil {
-		gw.send(conn, ServerMsg{Type: "error", Error: "AI setup failed: " + err.Error()})
+		cw.writeJSON(ServerMsg{Type: "error", Error: "AI setup failed: " + err.Error()})
 		return
 	}
 	for _, cmd := range aiPlacements.Commands {
-		// Feed each AI placement command directly into the existing PlaceShipCommand().
-		// cmd format: "Carrier right A1" — exactly what PlaceShipCommand expects after
-		// the "PLACE_SHIP " prefix is stripped (which main.go used to do).
 		if _, err := sess.aiGame.PlaceShipCommand(ctx, cmd, boardSize); err != nil {
 			log.Printf("ws: AI ship placement error: %v", err)
 		}
 	}
 	log.Printf("ws: AI ships placed for player %q", username)
 
-	// ── 4. Main message loop ─────────────────────────────────────────────────
+	// ── 4. Keepalive ping goroutine ──────────────────────────────────────────
+	// Pings every 30s through the mutex-protected connWriter so it never
+	// races with game message writes. Stops as soon as the read loop exits.
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		ticker := time.NewTicker(20 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+				if err := cw.ping(); err != nil {
+					return
+				}
+			}
+		}
+	}()
+
+	// ── 5. Main message loop ──────────────────────────────────────────────────
+	// Only the read side sets deadlines — write deadlines are set per-write
+	// inside connWriter so they don't accidentally expire during a read wait.
+	rawConn.SetReadDeadline(time.Now().Add(75 * time.Second))
+	rawConn.SetPongHandler(func(string) error {
+		rawConn.SetReadDeadline(time.Now().Add(75 * time.Second))
+		return nil
+	})
+
 	for {
 		var msg ClientMsg
-		if err := conn.ReadJSON(&msg); err != nil {
+		if err := rawConn.ReadJSON(&msg); err != nil {
 			if websocket.IsUnexpectedCloseError(err, websocket.CloseGoingAway, websocket.CloseNormalClosure) {
 				log.Printf("ws: read error for %q: %v", username, err)
 			}
 			break
 		}
+		rawConn.SetReadDeadline(time.Now().Add(75 * time.Second))
 
 		switch msg.Type {
 		case "place":
-			gw.handlePlace(ctx, conn, sess, msg.Payload)
+			gw.handlePlace(ctx, cw, sess, msg.Payload)
 		case "fire":
-			gw.handleFire(ctx, conn, sess, msg.Payload)
+			gw.handleFire(ctx, cw, sess, msg.Payload)
+		case "ping":
+			// Client-side keepalive — just reply with pong, reset is already done above
+			cw.writeJSON(ServerMsg{Type: "pong"})
 		default:
-			gw.send(conn, ServerMsg{Type: "error", Error: fmt.Sprintf("unknown message type: %q", msg.Type)})
+			cw.writeJSON(ServerMsg{Type: "error", Error: fmt.Sprintf("unknown message type: %q", msg.Type)})
 		}
 	}
 
@@ -189,12 +244,12 @@ func (gw *Gateway) ServeWS(w http.ResponseWriter, r *http.Request) {
 // handlePlace processes one "place" message from the browser.
 // Payload format: "<ShipName> <direction> <coordinate>"
 // This feeds directly into your existing PlaceShipCommand() — zero changes.
-func (gw *Gateway) handlePlace(ctx context.Context, conn *websocket.Conn, sess *Session, payload string) {
+func (gw *Gateway) handlePlace(ctx context.Context, cw *connWriter, sess *Session, payload string) {
 	sess.mu.Lock()
 	defer sess.mu.Unlock()
 
 	if sess.phase != phasePlacing {
-		gw.send(conn, ServerMsg{Type: "error", Error: "ships already placed"})
+		gw.send(cw, ServerMsg{Type: "error", Error: "ships already placed"})
 		return
 	}
 
@@ -202,14 +257,14 @@ func (gw *Gateway) handlePlace(ctx context.Context, conn *websocket.Conn, sess *
 	// PlaceShipCommand expects: "<ShipName> <direction> <coordinate>"
 	result, err := sess.playerGame.PlaceShipCommand(ctx, payload, boardSize)
 	if err != nil {
-		gw.send(conn, ServerMsg{Type: "error", Error: err.Error()})
+		gw.send(cw, ServerMsg{Type: "error", Error: err.Error()})
 		return
 	}
 
 	sess.placedShips++
 
 	// Send placement confirmation
-	gw.send(conn, ServerMsg{
+	gw.send(cw, ServerMsg{
 		Type:        "placed",
 		PlaceResult: result,
 		ShipsPlaced: sess.placedShips,
@@ -219,7 +274,7 @@ func (gw *Gateway) handlePlace(ctx context.Context, conn *websocket.Conn, sess *
 	// All 5 ships placed → transition to battle
 	if sess.placedShips == len(shipsToPlace) {
 		sess.phase = phaseBattle
-		gw.send(conn, ServerMsg{
+		gw.send(cw, ServerMsg{
 			Type:  "battle_start",
 			Phase: string(phaseBattle),
 		})
@@ -231,12 +286,12 @@ func (gw *Gateway) handlePlace(ctx context.Context, conn *websocket.Conn, sess *
 // handleFire processes one "fire" message from the browser.
 // Payload format: "<coordinate>"  e.g. "B5"
 // One call = one full turn: player fires at AI board, then AI fires back.
-func (gw *Gateway) handleFire(ctx context.Context, conn *websocket.Conn, sess *Session, payload string) {
+func (gw *Gateway) handleFire(ctx context.Context, cw *connWriter, sess *Session, payload string) {
 	sess.mu.Lock()
 	defer sess.mu.Unlock()
 
 	if sess.phase != phaseBattle {
-		gw.send(conn, ServerMsg{Type: "error", Error: "game is not in battle phase"})
+		gw.send(cw, ServerMsg{Type: "error", Error: "game is not in battle phase"})
 		return
 	}
 
@@ -246,14 +301,14 @@ func (gw *Gateway) handleFire(ctx context.Context, conn *websocket.Conn, sess *S
 	// AttackCommand is your existing method, unchanged.
 	playerResult, err := sess.aiGame.AttackCommand(ctx, coord, boardSize)
 	if err != nil {
-		gw.send(conn, ServerMsg{Type: "error", Error: "invalid coordinate: " + err.Error()})
+		gw.send(cw, ServerMsg{Type: "error", Error: "invalid coordinate: " + err.Error()})
 		return
 	}
 
 	// Check win condition immediately after player's shot
 	if sess.aiGame.AllShipSunk(ctx) {
 		sess.phase = phaseOver
-		gw.send(conn, ServerMsg{
+		gw.send(cw, ServerMsg{
 			Type:         "game_over",
 			PlayerCoord:  coord,
 			PlayerResult: playerResult,
@@ -271,7 +326,7 @@ func (gw *Gateway) handleFire(ctx context.Context, conn *websocket.Conn, sess *S
 		BoardSize: boardSize,
 	})
 	if err != nil {
-		gw.send(conn, ServerMsg{Type: "error", Error: "AI move failed: " + err.Error()})
+		gw.send(cw, ServerMsg{Type: "error", Error: "AI move failed: " + err.Error()})
 		return
 	}
 
@@ -301,7 +356,7 @@ func (gw *Gateway) handleFire(ctx context.Context, conn *websocket.Conn, sess *S
 	// Check if AI won
 	if sess.playerGame.AllShipSunk(ctx) {
 		sess.phase = phaseOver
-		gw.send(conn, ServerMsg{
+		gw.send(cw, ServerMsg{
 			Type:         "game_over",
 			PlayerCoord:  coord,
 			PlayerResult: playerResult,
@@ -315,7 +370,7 @@ func (gw *Gateway) handleFire(ctx context.Context, conn *websocket.Conn, sess *S
 	}
 
 	// Normal turn result — both sides fired, nobody won yet
-	gw.send(conn, ServerMsg{
+	gw.send(cw, ServerMsg{
 		Type:         "fire_result",
 		PlayerCoord:  coord,
 		PlayerResult: playerResult,
@@ -328,8 +383,8 @@ func (gw *Gateway) handleFire(ctx context.Context, conn *websocket.Conn, sess *S
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
-func (gw *Gateway) send(conn *websocket.Conn, msg ServerMsg) {
-	if err := conn.WriteJSON(msg); err != nil {
+func (gw *Gateway) send(cw *connWriter, msg ServerMsg) {
+	if err := cw.writeJSON(msg); err != nil {
 		log.Printf("ws: write error: %v", err)
 	}
 }

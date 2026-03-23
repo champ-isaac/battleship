@@ -49,16 +49,16 @@ type BoardData struct {
 }
 
 type SessionData struct {
-	ID          string    `json:"id"`
+	Id          string    `json:"id"`
 	Username    string    `json:"username"`
 	Phase       string    `json:"phase"`
 	ShipsPlaced int       `json:"ships_placed"`
 	Winner      string    `json:"winner"`
 	PlayerBoard BoardData `json:"player_board"`
-	AIBoard     BoardData `json:"ai_board"`
-	AIAttacked  []string  `json:"ai_attacked"`
-	AIHits      []string  `json:"ai_hits"`
-	AISunkShips []string  `json:"ai_sunk_ships"`
+	AiBoard     BoardData `json:"ai_board"`
+	AiAttacked  []string  `json:"ai_attacked"`
+	AiHits      []string  `json:"ai_hits"`
+	AiSunkShips []string  `json:"ai_sunk_ships"`
 }
 
 // ── redis store ───────────────────────────────────────────────────────────────
@@ -78,7 +78,7 @@ func (s *Store) Save(ctx context.Context, sess *SessionData) error {
 	if err != nil {
 		return fmt.Errorf("store.Save marshal: %w", err)
 	}
-	return s.rdb.Set(ctx, "session:"+sess.ID, b, sessionTTL).Err()
+	return s.rdb.Set(ctx, "session:"+sess.Id, b, sessionTTL).Err()
 }
 
 func (s *Store) Load(ctx context.Context, id string) (*SessionData, error) {
@@ -180,20 +180,20 @@ func (s *gameServer) CreateSession(ctx context.Context, req *pb.CreateSessionReq
 	playerGame := battleship.NewGame(battleship.NewBoard(size))
 
 	sess := &SessionData{
-		ID:          uuid.NewString(),
+		Id:          uuid.NewString(),
 		Username:    req.Username,
 		Phase:       phasePlacing,
 		ShipsPlaced: 0,
 		PlayerBoard: boardToData(playerGame.Board),
-		AIBoard:     boardToData(aiGame.Board),
+		AiBoard:     boardToData(aiGame.Board),
 	}
 
 	if err := s.store.Save(ctx, sess); err != nil {
 		return nil, status.Errorf(codes.Internal, "save session: %v", err)
 	}
 
-	log.Printf("game-service: created session %s for user %q", sess.ID, sess.Username)
-	return &pb.CreateSessionResponse{SessionId: sess.ID}, nil
+	log.Printf("game-service: created session %s for user %q", sess.Id, sess.Username)
+	return &pb.CreateSessionResponse{SessionId: sess.Id}, nil
 }
 
 // ── PlaceShip ─────────────────────────────────────────────────────────────────
@@ -202,6 +202,9 @@ func (s *gameServer) PlaceShip(ctx context.Context, req *pb.PlaceShipRequest) (*
 	sess, err := s.store.Load(ctx, req.SessionId)
 	if err != nil {
 		return nil, err
+	}
+	if sess == nil {
+		return nil, status.Errorf(codes.NotFound, "session %q not found", req.SessionId)
 	}
 	if sess.Phase != phasePlacing {
 		return nil, status.Error(codes.FailedPrecondition, "ships already placed")
@@ -243,6 +246,9 @@ func (s *gameServer) Fire(ctx context.Context, req *pb.FireRequest) (*pb.FireRes
 	if err != nil {
 		return nil, err
 	}
+	if sess == nil {
+		return nil, status.Errorf(codes.NotFound, "session %q not found", req.SessionId)
+	}
 	if sess.Phase != phaseBattle {
 		return nil, status.Error(codes.FailedPrecondition, "game is not in battle phase")
 	}
@@ -251,7 +257,7 @@ func (s *gameServer) Fire(ctx context.Context, req *pb.FireRequest) (*pb.FireRes
 
 	// Rebuild both live games from stored data
 	playerGame := dataToGame(sess.PlayerBoard)
-	aiGame := dataToGame(sess.AIBoard)
+	aiGame := dataToGame(sess.AiBoard)
 
 	// ── Player fires at AI board ──────────────────────────────────────────────
 	// Your existing AttackCommand() — unchanged.
@@ -264,7 +270,7 @@ func (s *gameServer) Fire(ctx context.Context, req *pb.FireRequest) (*pb.FireRes
 	if aiGame.AllShipSunk(ctx) {
 		sess.Phase = phaseOver
 		sess.Winner = "player"
-		sess.AIBoard = boardToData(aiGame.Board)
+		sess.AiBoard = boardToData(aiGame.Board)
 		_ = s.store.Save(ctx, sess)
 		return &pb.FireResponse{
 			PlayerCoord:  coord,
@@ -276,9 +282,9 @@ func (s *gameServer) Fire(ctx context.Context, req *pb.FireRequest) (*pb.FireRes
 
 	// ── AI fires back ─────────────────────────────────────────────────────────
 	aiMoveResp, err := s.aiClient.NextMove(ctx, &pb.NextMoveRequest{
-		Attacked:  sess.AIAttacked,
-		Hits:      sess.AIHits,
-		SunkShips: sess.AISunkShips,
+		Attacked:  sess.AiAttacked,
+		Hits:      sess.AiHits,
+		SunkShips: sess.AiSunkShips,
 		BoardSize: boardSize,
 	})
 	if err != nil {
@@ -295,19 +301,19 @@ func (s *gameServer) Fire(ctx context.Context, req *pb.FireRequest) (*pb.FireRes
 	}
 
 	// Update AI shot history for the next turn
-	sess.AIAttacked = append(sess.AIAttacked, aiCoord)
+	sess.AiAttacked = append(sess.AiAttacked, aiCoord)
 	if strings.HasPrefix(aiResult, "Hit") {
-		sess.AIHits = append(sess.AIHits, aiCoord)
+		sess.AiHits = append(sess.AiHits, aiCoord)
 	}
 	if strings.Contains(aiResult, "You sunk my") {
 		if name := extractSunkShipName(aiResult); name != "" {
-			sess.AISunkShips = append(sess.AISunkShips, name)
+			sess.AiSunkShips = append(sess.AiSunkShips, name)
 		}
 	}
 
 	// Persist updated boards
 	sess.PlayerBoard = boardToData(playerGame.Board)
-	sess.AIBoard = boardToData(aiGame.Board)
+	sess.AiBoard = boardToData(aiGame.Board)
 
 	// Check AI win
 	if playerGame.AllShipSunk(ctx) {
@@ -346,12 +352,14 @@ func (s *gameServer) GetSession(ctx context.Context, req *pb.GetSessionRequest) 
 	if err != nil {
 		return nil, err
 	}
-
+	if sess == nil {
+		return nil, status.Errorf(codes.NotFound, "session %q not found", req.SessionId)
+	}
 	// Flatten player grid (full visibility)
 	playerFlat := flattenGrid(sess.PlayerBoard.Grid)
 
 	// Flatten AI grid — only expose Hit and Miss cells (fog of war)
-	aiFlat := flattenGridFog(sess.AIBoard.Grid)
+	aiFlat := flattenGridFog(sess.AiBoard.Grid)
 
 	return &pb.GetSessionResponse{
 		Phase:       sess.Phase,
@@ -416,11 +424,19 @@ func main() {
 		aiServiceAddr = "localhost:50051"
 	}
 
-	// Connect to Redis
+	// Connect to Redis — retry for up to 30s so k8s pod startup ordering
+	// doesn't matter. Redis may still be initialising when we first try.
 	store := NewStore(redisAddr)
 	ctx := context.Background()
-	if err := store.rdb.Ping(ctx).Err(); err != nil {
-		log.Fatalf("game-service: cannot reach Redis at %s: %v", redisAddr, err)
+	for i := 1; i <= 10; i++ {
+		if err := store.rdb.Ping(ctx).Err(); err == nil {
+			break
+		} else if i == 10 {
+			log.Fatalf("game-service: cannot reach Redis at %s after 10 attempts: %v", redisAddr, err)
+		} else {
+			log.Printf("game-service: waiting for Redis at %s (attempt %d/10)...", redisAddr, i)
+			time.Sleep(3 * time.Second)
+		}
 	}
 	log.Printf("game-service: connected to Redis at %s", redisAddr)
 
@@ -429,7 +445,10 @@ func main() {
 	if err != nil {
 		log.Fatalf("game-service: cannot connect to AI service at %s: %v", aiServiceAddr, err)
 	}
-	defer aiConn.Close()
+	defer func() {
+		err = aiConn.Close()
+		log.Printf("game-service: disconnected from AI service at %s", aiServiceAddr)
+	}()
 	aiClient := pb.NewAIServiceClient(aiConn)
 	log.Printf("game-service: connected to AI service at %s", aiServiceAddr)
 

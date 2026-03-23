@@ -304,22 +304,44 @@
     connectWS();
 
     // ── WebSocket ─────────────────────────────────────────────────────────────────
+    let _pingInterval = null;
+
     function connectWS() {
         const proto = location.protocol === 'https:' ? 'wss' : 'ws';
         ws = new WebSocket(`${proto}://${location.host}/ws?token=${token}`);
 
-        ws.onopen = () => setStatus('Place your ships', '#64b5f6');
+        ws.onopen = () => {
+            setStatus('Place your ships', '#64b5f6');
+            // Client-side keepalive: send a ping every 15s so the browser never
+            // lets the connection go idle. The server ignores unknown message types
+            // gracefully, so this is safe even during ship placement.
+            _pingInterval = setInterval(() => {
+                if (ws && ws.readyState === WebSocket.OPEN) {
+                    ws.send(JSON.stringify({ type: 'ping' }));
+                }
+            }, 15000);
+        };
 
         ws.onmessage = e => {
+            // Ignore binary frames (WebSocket pings from server arrive as binary)
+            if (e.data instanceof ArrayBuffer || e.data instanceof Blob) return;
             const msg = JSON.parse(e.data);
+            // Ignore server pong replies to our client pings
+            if (msg.type === 'pong') return;
             handleServerMsg(msg);
         };
 
-        ws.onclose = () => {
-            setStatus('Disconnected', '#ef9a9a');
+        ws.onclose = (e) => {
+            clearInterval(_pingInterval);
+            _pingInterval = null;
+            console.log('ws closed:', e.code, e.reason);
+            setStatus('Disconnected — ' + (e.code === 1006 ? 'connection lost' : 'refresh to reconnect'), '#ef9a9a');
         };
 
-        ws.onerror = () => setStatus('Connection error', '#ef9a9a');
+        ws.onerror = (e) => {
+            console.error('ws error:', e);
+            setStatus('Connection error', '#ef9a9a');
+        };
     }
 
     function send(type, payload) {

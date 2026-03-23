@@ -24,13 +24,16 @@ spec:
             - name: AI_SERVICE_PORT
               value: "50051"
           readinessProbe:
-            exec:
-              # grpc_health_probe checks gRPC reflection / health endpoint
-              # Install: https://github.com/grpc-ecosystem/grpc-health-probe
-              # For minikube dev you can simplify to a tcpSocket probe:
-              command: ["/bin/sh", "-c", "exit 0"]
-            initialDelaySeconds: 3
+            tcpSocket:
+              port: 50051
+            initialDelaySeconds: 5
             periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket:
+              port: 50051
+            initialDelaySeconds: 10
+            periodSeconds: 10
 ---
 apiVersion: v1
 kind: Service

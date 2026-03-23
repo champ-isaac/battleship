@@ -25,16 +25,24 @@ spec:
               value: "9090"
             - name: REDIS_ADDR
               value: "redis:6379"
+            - name: AI_SERVICE_ADDR
+              value: "ai-service:50051"
             - name: POSTGRES_DSN
               valueFrom:
                 secretKeyRef:
                   name: battleship-secrets
                   key: postgres-dsn
           readinessProbe:
-            exec:
-              command: ["/bin/sh", "-c", "exit 0"]
-            initialDelaySeconds: 5
+            tcpSocket:
+              port: 9090
+            initialDelaySeconds: 15
             periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            tcpSocket:
+              port: 9090
+            initialDelaySeconds: 30
+            periodSeconds: 10
 ---
 apiVersion: v1
 kind: Service

@@ -11,7 +11,6 @@ WORKDIR /app
 COPY go.mod go.sum ./
 RUN go mod download
 
-# Generate pb stubs from proto
 COPY proto/ proto/
 RUN protoc \
     --go_out=. --go_opt=paths=source_relative \
@@ -21,9 +20,13 @@ RUN protoc \
 COPY battleship/ battleship/
 COPY cmd/game-service/ cmd/game-service/
 
-RUN CGO_ENABLED=0 GOOS=linux go build -o /game-service ./cmd/game-service
+RUN CGO_ENABLED=0 GOOS=linux go build \
+    -ldflags="-w -s" \
+    -o /game-service \
+    ./cmd/game-service
 
-FROM scratch
+FROM alpine:3.19
+RUN apk add --no-cache ca-certificates
 COPY --from=builder /game-service /game-service
 EXPOSE 9090
 ENTRYPOINT ["/game-service"]

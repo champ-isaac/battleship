@@ -3,16 +3,28 @@ kind: Ingress
 metadata:
   name: battleship-ingress
   annotations:
-    # Required for WebSocket connections — tells nginx not to close idle connections
-    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
-    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    # ── WebSocket support ──────────────────────────────────────────────────────
+    # proxy-http-version 1.1 is required for WebSocket upgrades.
     nginx.ingress.kubernetes.io/proxy-http-version: "1.1"
+
+    # ── Timeout tuning ────────────────────────────────────────────────────────
+    # These must all be larger than the server-side ping interval (20s) so
+    # nginx never kills an idle-but-alive WebSocket connection.
+    # Values are in seconds.
+    nginx.ingress.kubernetes.io/proxy-connect-timeout: "10"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+
+    # ── Buffer tuning ─────────────────────────────────────────────────────────
+    # Disable response buffering for WebSocket — nginx should pass bytes
+    # through immediately rather than accumulating them in a buffer.
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-request-buffering: "off"
 spec:
   ingressClassName: nginx
   rules:
     - http:
         paths:
-          # All traffic goes to the gateway — it serves both HTTP and WebSocket
           - path: /
             pathType: Prefix
             backend:
